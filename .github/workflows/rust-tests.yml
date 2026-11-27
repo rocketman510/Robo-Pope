@@ -3,9 +3,11 @@ name: Rust tests
 on:
   push:
     branches:
+      - rewrite/rust
       - rewrite/rust-red-tests
   pull_request:
     branches:
+      - rewrite/rust
       - rewrite/rust-red-tests
   workflow_dispatch:
 
@@ -23,5 +25,5 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Compile all test targets
         run: cargo test --all-targets --no-run
-      - name: Run RED test suite
+      - name: Run contract test suite
         run: cargo test --all-targets
