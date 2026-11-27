@@ -440,8 +440,18 @@ where
 {
     let label = super::value::resolve(&button.label, ctx.clone(), data.clone())
         .await.context("Resolving Link Button label")?;
+    anyhow::ensure!(
+        label.chars().count() <= super::limits::BUTTON_LABEL_MAX_CHARS,
+        "Link Button label exceeds {} characters",
+        super::limits::BUTTON_LABEL_MAX_CHARS
+    );
     let url = super::value::resolve(&button.url, ctx.clone(), data.clone())
         .await.context("Resolving Link Button URL")?;
+    anyhow::ensure!(
+        url.chars().count() <= super::limits::LINK_BUTTON_URL_MAX_CHARS,
+        "Link Button URL exceeds {} characters",
+        super::limits::LINK_BUTTON_URL_MAX_CHARS
+    );
     let emoji = super::value::resolve(&button.emoji, ctx.clone(), data.clone())
         .await.context("Resolving Link Button emoji")?;
     let disabled = super::value::resolve(&button.disabled, ctx.clone(), data.clone())
@@ -468,6 +478,12 @@ where
 {
     let label = super::value::resolve(&button.label, ctx.clone(), data.clone())
         .await.with_context(|| format!("Resolving label for Button '{}'", button.id))?;
+    anyhow::ensure!(
+        label.chars().count() <= super::limits::BUTTON_LABEL_MAX_CHARS,
+        "Button '{}' label exceeds {} characters",
+        button.id,
+        super::limits::BUTTON_LABEL_MAX_CHARS
+    );
     let style = super::value::resolve(&button.style, ctx.clone(), data.clone())
         .await.with_context(|| format!("Resolving style for Button '{}'", button.id))?;
     let emoji = super::value::resolve(&button.emoji, ctx.clone(), data.clone())

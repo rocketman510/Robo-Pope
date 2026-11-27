@@ -89,8 +89,8 @@ impl<D: Clone + Send + Sync + 'static> Ctx<D> {
     pub fn reply(&self, content: impl Into<String>) -> BoxFuture<'_, anyhow::Result<()>> {
         let content = content.into();
         Box::pin(async move {
-            self.acknowledge_once()?;
             let (id, token) = self.credentials()?;
+            self.acknowledge_once()?;
             let response = CreateInteractionResponse::Message(
                 CreateInteractionResponseMessage::new().content(content)
             );
@@ -102,8 +102,8 @@ impl<D: Clone + Send + Sync + 'static> Ctx<D> {
     /// Defers the initial response with Discord's Deferred Channel Message response.
     pub fn defer(&self) -> BoxFuture<'_, anyhow::Result<()>> {
         Box::pin(async move {
-            self.acknowledge_once()?;
             let (id, token) = self.credentials()?;
+            self.acknowledge_once()?;
             CreateInteractionResponse::Defer(CreateInteractionResponseMessage::new())
                 .execute(&self.http, id, &token).await?;
             Ok(())
@@ -113,10 +113,10 @@ impl<D: Clone + Send + Sync + 'static> Ctx<D> {
     /// Updates the message containing the component that triggered this interaction.
     pub fn edit_message(&self, message: RenderedMessage) -> BoxFuture<'_, anyhow::Result<()>> {
         Box::pin(async move {
-            self.acknowledge_once()?;
-            let (id, token) = self.credentials()?;
             anyhow::ensure!(matches!(self.interaction.as_ref(), Interaction::Component(_)),
                 "edit_message requires a Component interaction");
+            let (id, token) = self.credentials()?;
+            self.acknowledge_once()?;
             let (components, attachments) = message.into_parts();
             let mut payload = CreateInteractionResponseMessage::new()
                 .components(components)
@@ -169,8 +169,8 @@ impl<D: Clone + Send + Sync + 'static> Ctx<D> {
     /// Opens a Modal as the initial Modal interaction response.
     pub fn open_modal(&self, modal: ModalRender) -> BoxFuture<'_, anyhow::Result<()>> {
         Box::pin(async move {
-            self.acknowledge_once()?;
             let (id, token) = self.credentials()?;
+            self.acknowledge_once()?;
             let payload = CreateInteractionResponse::Modal(
                 CreateModal::new(modal.custom_id, modal.title).components(modal.components)
             );

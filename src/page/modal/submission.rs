@@ -8,7 +8,10 @@ use crate::page::execution::{SelectedChannel,SelectedMentionable,SelectedRole,Se
 /// One value returned by a submitted Modal input.
 pub enum SubmittedValue {
     Text(String),
+    /// Radio Group selection: zero or one selected string.
     Strings(Vec<String>),
+    /// Multi-valued String Select or Checkbox Group selection.
+    StringList(Vec<String>),
     Users(Vec<SelectedUser>),
     Roles(Vec<SelectedRole>),
     Mentionables(Vec<SelectedMentionable>),
@@ -34,7 +37,7 @@ impl ModalSubmission {
     /// Reads String Select, Radio Group, or Checkbox Group selections by input ID.
     pub fn strings(&self,id:&str)->anyhow::Result<&[String]> {
         match self.values.get(id) {
-            Some(SubmittedValue::Strings(values)) => Ok(values.as_slice()),
+            Some(SubmittedValue::Strings(values)) | Some(SubmittedValue::StringList(values)) => Ok(values.as_slice()),
             Some(_) => anyhow::bail!("Modal field '{id}' was not submitted as a string selection"),
             None => anyhow::bail!("Modal submission is missing field '{id}'"),
         }
@@ -94,7 +97,13 @@ impl ModalSubmission {
         for (id, value) in &self.values {
             let json = match value {
                 SubmittedValue::Text(value) => serde_json::Value::String(value.clone()),
-                SubmittedValue::Strings(values) => serde_json::to_value(values)
+                SubmittedValue::Strings(values) => match values.as_slice() {
+                    [] => serde_json::Value::Null,
+                    [value] => serde_json::Value::String(value.clone()),
+                    _ => serde_json::to_value(values)
+                        .context("Serializing Radio Group selection")?,
+                },
+                SubmittedValue::StringList(values) => serde_json::to_value(values)
                     .context("Serializing Modal string selections")?,
                 SubmittedValue::Boolean(value) => serde_json::Value::Bool(*value),
                 SubmittedValue::Users(values) => serde_json::Value::Array(

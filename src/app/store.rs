@@ -202,7 +202,7 @@ impl FileStore {
                 let mut bytes = Vec::new(); file.read_to_end(&mut bytes)?;
                 if !bytes.is_empty() {
                     let stored: Vec<RoutingRecord> = serde_json::from_slice(&bytes)?;
-                    for record in stored { records.insert(CustomId(record.hash.clone()), record); }
+                    for record in stored { insert_memory(&mut records, record)?; }
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -238,9 +238,13 @@ impl Store for FileStore {
             let key = CustomId(record.hash.clone());
             let mut records = self.records.write()
                 .map_err(|_| anyhow::anyhow!("File Store lock was poisoned"))?;
+            let already_present = records.contains_key(&key);
             insert_memory(&mut records, record)?;
             if let Err(error) = self.persist(&records) {
-                records.remove(&key); return Err(error);
+                if !already_present {
+                    records.remove(&key);
+                }
+                return Err(error);
             }
             Ok(())
         })

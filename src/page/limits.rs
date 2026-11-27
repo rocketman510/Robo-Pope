@@ -38,8 +38,18 @@ pub const MODAL_TEXT_INPUT_MAX_CHARS: usize = 4_000;
 pub const SELECT_PLACEHOLDER_MAX_CHARS: usize = 150;
 /// Maximum String Select option label, value, or description length.
 pub const SELECT_OPTION_MAX_CHARS: usize = 100;
+/// Maximum visible Button and Link Button label length.
+pub const BUTTON_LABEL_MAX_CHARS: usize = 80;
+/// Maximum Link Button destination URL length.
+pub const LINK_BUTTON_URL_MAX_CHARS: usize = 512;
 /// Maximum options in a Modal Select.
 pub const MODAL_SELECT_MAX_OPTIONS: usize = 25;
+/// Minimum Checkbox Group option count.
+pub const MODAL_CHECKBOX_GROUP_MIN_OPTIONS: usize = 1;
+/// Minimum Radio Group option count.
+pub const MODAL_RADIO_GROUP_MIN_OPTIONS: usize = 2;
+/// Maximum Radio Group and Checkbox Group option count.
+pub const MODAL_GROUP_MAX_OPTIONS: usize = 10;
 
 // Count nested components recursively, but keep semantic budgets separate:
 // descriptions and select labels do not consume the Text Display character
