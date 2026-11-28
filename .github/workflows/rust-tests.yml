@@ -25,6 +25,8 @@ jobs:
         run: cargo test --all-targets --no-run
       - name: Run test suite
         run: cargo test --all-targets
+      - name: Run Rust documentation tests
+        run: cargo test --doc
       - name: Build Rust API documentation
         run: cargo doc --no-deps
       - name: Install mdBook
