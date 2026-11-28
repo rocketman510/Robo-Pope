@@ -46,7 +46,7 @@
 //! };
 //! use serde::{Deserialize, Serialize};
 //! use serenity::{
-//!     all::{ChannelId, CreateMessage, GatewayIntents, Http, MessageFlags, Token},
+//!     all::{CreateMessage, GatewayIntents, GenericChannelId, Http, MessageFlags, Token},
 //!     Client,
 //! };
 //!
@@ -86,7 +86,7 @@
 //!     let message = CreateMessage::new()
 //!         .components(rendered.into_components())
 //!         .flags(MessageFlags::IS_COMPONENTS_V2);
-//!     ChannelId::new(123456789012345678)
+//!     GenericChannelId::new(123456789012345678)
 //!         .send_message(&http, message)
 //!         .await?;
 //!
