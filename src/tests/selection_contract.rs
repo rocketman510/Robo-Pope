@@ -25,7 +25,7 @@ async fn render_rejects_data_dependent_disabled_string_select_option() {
             [
                 SelectOption::new("Enabled", "enabled"),
                 SelectOption::new("Disabled", "disabled").set_disabled(
-                    |_ctx, data| async move { Ok(data.count > 0) },
+                    |_ctx: crate::app::RenderCtx<std::sync::Arc<()>>, data: std::sync::Arc<TestData>| async move { Ok(data.count > 0) },
                 ),
             ],
             |_ctx, _data: TestData, _values: Vec<String>| async move { Ok(()) },
@@ -113,7 +113,7 @@ async fn message_string_select_rejects_data_dependent_option_description_over_on
             "Choose",
             "choice",
             [SelectOption::new("Option", "option").set_description(
-                |_ctx, data| async move {
+                |_ctx: crate::app::RenderCtx<std::sync::Arc<()>>, data: std::sync::Arc<TestData>| async move {
                     Ok(format!("{}:{}", data.label, "x".repeat(101)))
                 },
             )],
