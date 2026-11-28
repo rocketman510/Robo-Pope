@@ -15,13 +15,19 @@ fn contains_component_type(value: &serde_json::Value, expected: u64) -> bool {
 }
 
 #[tokio::test]
-async fn disabled_string_select_option_is_rejected_instead_of_silently_ignored() {
-    // FIRST: Discord has no per-option disabled field for String Select.
+async fn render_rejects_data_dependent_disabled_string_select_option() {
+    // FIRST: dynamically resolved option state is validated after Page data is
+    // available, while static unsupported state is rejected at registration.
     let app = app();
     let page = Page::<TestData>::new("disabled-option")
         .add_selection_menu(StringSelect::new(
             "Choose", "choice",
-            [SelectOption::new("Enabled", "enabled"), SelectOption::new("Disabled", "disabled").set_disabled(true)],
+            [
+                SelectOption::new("Enabled", "enabled"),
+                SelectOption::new("Disabled", "disabled").set_disabled(
+                    |_ctx, data| async move { Ok(data.count > 0) },
+                ),
+            ],
             |_ctx, _data: TestData, _values: Vec<String>| async move { Ok(()) },
         )).register(&app).unwrap();
     let error = page.render(&app, TestData::default()).await.err().expect("unsupported option state must fail");
@@ -98,15 +104,19 @@ async fn string_select_renders_placeholder_min_max_and_dynamic_option_properties
 }
 
 #[tokio::test]
-async fn message_string_select_rejects_static_option_description_over_one_hundred_characters() {
-    // FIRST: the static message-select description limit is rejected before
-    // an invalid menu is sent.
+async fn message_string_select_rejects_data_dependent_option_description_over_one_hundred_characters() {
+    // FIRST: a description whose length depends on Page data is validated
+    // after resolution and is not silently truncated.
     let app = app();
     let page = Page::<TestData>::new("long-select-description")
         .add_selection_menu(StringSelect::new(
             "Choose",
             "choice",
-            [SelectOption::new("Option", "option").set_description("x".repeat(101))],
+            [SelectOption::new("Option", "option").set_description(
+                |_ctx, data| async move {
+                    Ok(format!("{}:{}", data.label, "x".repeat(101)))
+                },
+            )],
             |_ctx, _data: TestData, _values: Vec<String>| async move { Ok(()) },
         ))
         .register(&app)
