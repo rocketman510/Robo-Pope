@@ -7,6 +7,10 @@ use crate::app::{App, BoxFuture, Ctx};
 use crate::app::executions::{ErasedCallback, ExecutionKey, InteractionPayload};
 use crate::page::ModalSubmission;
 
+/// Callback bound to an execution ID within a Page or Modal definition.
+///
+/// The input type I is empty for Buttons and carries selection or Modal data
+/// for controls that submit an interaction payload.
 pub struct Execution<T, I = (), D = Arc<()>> {
     /// Stable ID within the containing Page or Modal definition.
     pub id: String,
@@ -137,27 +141,48 @@ impl<T, I, D> Execution<T, I, D> {
 }
 
 #[derive(Debug, Clone)]
+/// Typed values returned by a Discord Select menu interaction.
 pub enum Selection {
+    /// Values selected from a String Select menu.
     Strings(Vec<String>),
+    /// Users selected from a User Select menu.
     Users(Vec<SelectedUser>),
+    /// Roles selected from a Role Select menu.
     Roles(Vec<SelectedRole>),
+    /// Users or Roles selected from a Mentionable Select menu.
     Mentionables(Vec<SelectedMentionable>),
+    /// Channels selected from a Channel Select menu.
     Channels(Vec<SelectedChannel>),
 }
+/// A selected Discord User and its optional resolved User object.
 #[derive(Debug, Clone)]
 pub struct SelectedUser {
+    /// Stable Discord user ID.
     pub id: serenity::all::UserId,
+    /// Resolved user details when Discord included them in the interaction.
     pub resolved: Option<Arc<serenity::all::User>>,
 }
+/// A selected Discord Role and its optional resolved Role object.
 #[derive(Debug, Clone)]
 pub struct SelectedRole {
+    /// Stable Discord role ID.
     pub id: serenity::all::RoleId,
+    /// Resolved role details when Discord included them in the interaction.
     pub resolved: Option<Arc<serenity::all::Role>>,
 }
+/// One selected mentionable entity, either a User or a Role.
 #[derive(Debug, Clone)]
-pub enum SelectedMentionable { User(SelectedUser), Role(SelectedRole) }
+pub enum SelectedMentionable {
+    /// The selected entity is a User.
+    User(SelectedUser),
+    /// The selected entity is a Role.
+    Role(SelectedRole),
+}
+/// A selected Discord Channel and its optional resolved channel object.
 #[derive(Debug, Clone)]
 pub struct SelectedChannel {
+    /// Stable Discord channel ID.
     pub id: serenity::all::ChannelId,
+    /// Resolved channel details when Discord included them in the interaction.
     pub resolved: Option<Arc<serenity::all::GenericInteractionChannel>>,
 }

@@ -1,8 +1,111 @@
-//! Robo-Pope framework library.
+//! # Robo-Pope
 //!
-//! The public API is split into App ownership/routing and declarative Page UI.
-//! Keeping the library separate from the bot binary allows integration tests
-//! and other applications to use the framework without starting a gateway.
+//! Robo-Pope is a Rust library for defining, rendering, and routing Discord
+//! Components V2 interfaces. It separates a reusable UI definition from the
+//! data used to render one message and from the callbacks that handle later
+//! interactions.
+//!
+//! ## Main concepts
+//!
+//! - [`app::App`] owns the host application's typed database value, Page and
+//!   Modal registries, persistent routing Store, and interaction router.
+//! - [`page::Page`] is a builder for a reusable Components V2 message.
+//! - [`page::RegisteredPage`] is the immutable registered definition that can
+//!   be rendered with serializable Page data.
+//! - [`page::Modal`] and [`page::RegisteredModal`] define and render forms.
+//! - [`app::RenderCtx`] is supplied to dynamic render-time values and Frames.
+//! - [`app::Ctx`] is supplied to interactive execution callbacks.
+//! - [`app::store::Store`] persists routing records. Callback closures remain
+//!   in the running process and are not serialized into the Store.
+//!
+//! ## Basic workflow
+//!
+//! Create an App with a Serenity HTTP client, your application's database
+//! aggregate, and a Store. Build a Page with one data type, register it, and
+//! render it with a value of that type. Send the resulting
+//! [`page::RenderedMessage`] using Serenity. Your Gateway event handler must
+//! forward incoming interactions to [`app::App::dispatch_interaction`] or use
+//! [`app::handler::AppHandler`].
+//!
+//! ## Example
+//!
+//! The following is a compile-checked example. It requires a valid Discord
+//! token and channel ID to run.
+//!
+//! ~~~rust,no_run
+//! use std::sync::Arc;
+//!
+//! use anyhow::Result;
+//! use robo_pope::{
+//!     app::{
+//!         handler::AppHandler,
+//!         store::{SqliteStore, Store},
+//!         App, Ctx,
+//!     },
+//!     page::{Button, ButtonStyle},
+//! };
+//! use serde::{Deserialize, Serialize};
+//! use serenity::{
+//!     all::{ChannelId, CreateMessage, GatewayIntents, Http, MessageFlags, Token},
+//!     Client,
+//! };
+//!
+//! #[derive(Debug, Clone, Serialize, Deserialize)]
+//! struct WelcomeData {
+//!     username: String,
+//! }
+//!
+//! #[tokio::main]
+//! async fn main() -> Result<()> {
+//!     let token = Token::from_env("DISCORD_TOKEN")?;
+//!     let http = Arc::new(Http::new(token.clone()));
+//!     std::fs::create_dir_all(".robo-pope")?;
+//!     let store: Arc<dyn Store> =
+//!         Arc::new(SqliteStore::open(".robo-pope/routing.sqlite").await?);
+//!     let app = App::new(http.clone(), (), store);
+//!
+//!     let page = app
+//!         .page::<WelcomeData>("welcome")
+//!         .add_text("# Welcome")
+//!         .add_button(Button::new(
+//!             "Say hello",
+//!             "say-hello",
+//!             ButtonStyle::Primary,
+//!             None,
+//!             false,
+//!             |ctx: Ctx<()>, data: WelcomeData| async move {
+//!                 ctx.reply(format!("Hello, {}!", data.username)).await?;
+//!                 Ok(())
+//!             },
+//!         ))
+//!         .register(&app)?;
+//!
+//!     let rendered = page
+//!         .render(&app, WelcomeData { username: "Ada".into() })
+//!         .await?;
+//!     let message = CreateMessage::new()
+//!         .components(rendered.into_components())
+//!         .flags(MessageFlags::IS_COMPONENTS_V2);
+//!     ChannelId::new(123456789012345678)
+//!         .send_message(&http, message)
+//!         .await?;
+//!
+//!     let mut client = Client::builder(token, GatewayIntents::GUILDS)
+//!         .event_handler(Arc::new(AppHandler::new(app)))
+//!         .await?;
+//!     client.start().await?;
+//!     Ok(())
+//! }
+//! ~~~
+//!
+//! ## Documentation
+//!
+//! The repository's mdBook guide covers installation, the Page lifecycle,
+//! dynamic values, components, Frames, Modals, interaction contexts,
+//! persistence, validation, and internals. The design contract is maintained
+//! separately in `spec/Page API.md`.
+//!
+//! The two primary public modules are [`app`] and [`page`].
 pub mod app;
 pub mod page;
 

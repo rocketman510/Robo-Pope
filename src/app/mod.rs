@@ -23,6 +23,7 @@ pub use anyhow::{Context, Error, Result};
 pub use context::{Ctx, RenderCtx};
 pub use database::Database;
 
+/// A boxed Send future used by asynchronous callback and Store interfaces.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
 /// App owns the host application's concrete database type and the framework's
@@ -32,7 +33,9 @@ pub struct App<D = Arc<()>> {
     pub db: D,
     /// Framework persistence for custom-ID routing records.
     pub(crate) store: Arc<dyn Store>,
+    /// Registry of immutable Page definitions.
     pub pages: PageRegistry<D>,
+    /// Registry of immutable Modal definitions.
     pub modals: ModalRegistry<D>,
     pub(crate) http: Arc<Http>,
     pub(crate) router: InteractionRouter,

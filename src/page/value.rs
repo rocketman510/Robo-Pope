@@ -4,12 +4,19 @@ use std::sync::Arc;
 
 use crate::app::{BoxFuture, RenderCtx};
 
+/// Shared asynchronous callback used to resolve a render-time property.
+///
+/// The callback receives the render context and shared Page data, and returns
+/// the resolved value or an anyhow error.
 pub type Dynamic<V, T, D = Arc<()>> = Arc<
     dyn Fn(RenderCtx<D>, Arc<T>) -> BoxFuture<'static, anyhow::Result<V>> + Send + Sync + 'static,
 >;
 
+/// A property value that is either fixed in the definition or resolved while rendering.
 pub enum Value<V, T, D = Arc<()>> {
+    /// A value stored directly in the definition.
     Static(V),
+    /// A callback evaluated with RenderCtx and the Page data during rendering.
     Dynamic(Dynamic<V, T, D>),
 }
 
@@ -45,7 +52,9 @@ where
     Value::Dynamic(Arc::new(move |ctx, data| Box::pin(callback(ctx, data))))
 }
 
+/// Converts a static value or render callback into the common Value representation.
 pub trait IntoValue<V, T, D = Arc<()>> {
+    /// Converts this value into a static or dynamic property.
     fn into_value(self) -> Value<V, T, D>;
 }
 
@@ -93,8 +102,11 @@ macro_rules! impl_static_value {
 }
 impl_static_value!(bool, u8, u16, u32, u64, usize, i8, i16, i32, i64, f32, f64);
 
+/// A fixed component slot that may be omitted or contain a property value.
 pub enum Slot<V, T, D = Arc<()>> {
+    /// An unpopulated slot.
     Empty,
+    /// A slot containing a static or dynamic value.
     Value(Value<V, T, D>),
 }
 
@@ -107,7 +119,9 @@ impl<V: Clone, T, D> Clone for Slot<V, T, D> {
     }
 }
 
+/// Converts supported values and optional strings into a fixed component slot.
 pub trait IntoSlot<V, T, D = Arc<()>> {
+    /// Converts this value into either an empty or populated slot.
     fn into_slot(self) -> Slot<V, T, D>;
 }
 
@@ -147,6 +161,7 @@ impl<T, D> IntoSlot<String, T, D> for Option<String> {
     }
 }
 
+/// Resolves a Value using the supplied render context and Page data.
 pub async fn resolve<V, T, D>(
     value: &Value<V, T, D>,
     ctx: RenderCtx<D>,

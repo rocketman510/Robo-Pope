@@ -1,7 +1,13 @@
-//! Declarative Pages, Components V2, Frames, and Modals.
+//! Declarative Pages, Components V2 components, Frames, and Modals.
 //!
-//! `T` is the serialized Page/Modal data type and `D` is the concrete host
-//! database type carried by App-scoped builders and every callback context.
+//! A Page definition is built with [Page], registered with an
+//! [crate::app::App], and rendered through [RegisteredPage::render]. The
+//! rendered result is [RenderedMessage], which can be sent using Serenity.
+//!
+//! T is the serializable Page or Modal data type. D is the concrete host
+//! database type carried by App-scoped builders and callback contexts.
+//! Display properties may be static or asynchronous; interactive executions
+//! are separate callbacks invoked by the App interaction router.
 pub mod builder;
 pub mod component;
 pub mod execution;

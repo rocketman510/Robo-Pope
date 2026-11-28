@@ -23,5 +23,13 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
       - name: Compile all test targets
         run: cargo test --all-targets --no-run
-      - name: Run RED test suite
+      - name: Run test suite
         run: cargo test --all-targets
+      - name: Build Rust API documentation
+        run: cargo doc --no-deps
+      - name: Install mdBook
+        uses: peaceiris/actions-mdbook@v2
+        with:
+          mdbook-version: '0.4.52'
+      - name: Build user guide
+        run: mdbook build docs

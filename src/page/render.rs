@@ -2,13 +2,17 @@
 use std::sync::Arc;
 use serenity::builder::CreateComponent;
 
+/// One Serenity component builder produced by the render layer.
 #[derive(Clone)]
 pub struct RenderedComponent {
     pub(crate) component: CreateComponent<'static>,
 }
 
+/// File bytes that should be included with the outgoing Discord message.
 pub struct OutgoingAttachment {
+    /// Filename used by the Discord attachment and by attachment:// component URIs.
     pub filename: String,
+    /// Shared bytes for the outgoing attachment.
     pub bytes: Arc<Vec<u8>>,
 }
 
@@ -26,19 +30,31 @@ impl std::fmt::Debug for RenderedMessage {
     }
 }
 impl RenderedMessage {
+    /// Borrows the rendered Serenity component builders.
     pub fn components(&self) -> &[RenderedComponent] { &self.components }
+
+    /// Borrows the outgoing attachments associated with this message.
     pub fn attachments(&self) -> &[OutgoingAttachment] { &self.attachments }
+
+    /// Adds file bytes to send with the message.
+    ///
+    /// The filename should match the attachment URI referenced by a File
+    /// component, for example attachment://report.pdf.
     pub fn add_attachment(mut self, filename: impl Into<String>, bytes: Vec<u8>) -> Self {
         self.attachments.push(OutgoingAttachment {
             filename: filename.into(), bytes: Arc::new(bytes),
         });
         self
     }
-    /// Consumes the rendered message into Serenity components and attachments.
+    /// Consumes the message into Serenity components and outgoing attachments.
     pub fn into_parts(self) -> (Vec<CreateComponent<'static>>, Vec<OutgoingAttachment>) {
         let components = self.components.into_iter().map(|part| part.component).collect();
         (components, self.attachments)
     }
+    /// Consumes the message and returns only its Serenity components.
+    ///
+    /// This drops the outgoing attachment collection. Use into_parts when the
+    /// message includes files that must be sent with the components.
     pub fn into_components(self) -> Vec<CreateComponent<'static>> {
         self.components.into_iter().map(|part| part.component).collect()
     }

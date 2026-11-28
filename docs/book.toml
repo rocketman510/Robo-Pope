@@ -1,0 +1,15 @@
+[book]
+title = "Robo-Pope"
+authors = ["Robo-Pope contributors"]
+description = "A practical guide to building Discord Components V2 interfaces with Robo-Pope."
+language = "en"
+src = "src"
+
+[build]
+build-dir = "build"
+
+[output.html]
+default-theme = "light"
+preferred-dark-theme = "navy"
+git-repository-url = "https://github.com/rocketman510/Robo-Pope"
+edit-url-template = "https://github.com/rocketman510/Robo-Pope/edit/rewrite/rust-red-tests/docs/{path}"

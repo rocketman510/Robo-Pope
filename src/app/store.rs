@@ -3,34 +3,65 @@ use serde::{Deserialize, Serialize};
 use rusqlite::OptionalExtension as _;
 use crate::app::BoxFuture;
 
-/// The complete public routing record: its hash and the three hash inputs.
+/// Complete persistent identity for one interactive execution.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoutingRecord {
+    /// Exact custom ID used as the Store key.
     pub hash: String,
+    /// Registered Page or Modal definition ID.
     pub definition_id: String,
+    /// Developer-defined execution ID within that definition.
     pub execution_id: String,
+    /// Serde bytes for the Page or Modal data associated with this render.
     pub serialized_data: Vec<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+/// A Discord component or Modal custom ID used as the Store lookup key.
+///
+/// The wrapped string is the exact value sent to Discord. It is a routing
+/// identity, not an authorization token or cryptographic proof.
 pub struct CustomId(pub String);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum StoreDurability { ProcessLocal, Durable }
+/// Describes whether a Store's records survive process termination.
+pub enum StoreDurability {
+    /// Records exist only in the current process and are lost on exit.
+    ProcessLocal,
+    /// Records are persisted outside process memory and can be reopened later.
+    Durable,
+}
 
 /// Store for persistent callback routing. All implementations store the same
 /// four-field RoutingRecord without framework-specific metadata.
 pub trait Store: Send + Sync {
+    /// Returns whether records survive process termination.
     fn durability(&self) -> StoreDurability;
+
+    /// Inserts a routing record.
+    ///
+    /// Inserting an identical record under an existing hash is idempotent.
+    /// Implementations reject a different record under the same hash instead
+    /// of overwriting it.
     fn insert<'a>(&'a self, record: RoutingRecord) -> BoxFuture<'a, anyhow::Result<()>>;
+
+    /// Looks up a routing record by its exact Discord custom ID.
+    ///
+    /// Returns Ok(None) when no record exists for the supplied ID.
     fn resolve<'a>(&'a self, custom_id: &'a CustomId)
         -> BoxFuture<'a, anyhow::Result<Option<RoutingRecord>>>;
+
+    /// Removes the record for a custom ID. Removing an absent ID is successful.
     fn remove<'a>(&'a self, custom_id: &'a CustomId)
         -> BoxFuture<'a, anyhow::Result<()>>;
 }
 
-/// Derives a stable custom ID from exactly definition ID, execution ID, and
-/// serialized Page or Modal data.
+/// Derives a deterministic custom ID from the definition ID, execution ID,
+/// and serialized Page or Modal data.
+///
+/// The current implementation uses two 64-bit non-cryptographic hash values.
+/// The result is suitable for routing identity, not authentication or integrity
+/// verification. Applications must enforce authorization in their callbacks.
 pub fn derive_custom_id(
     definition_id: &str,
     execution_id: &str,
@@ -72,6 +103,7 @@ fn insert_memory(
     }
 }
 
+/// In-memory Store whose records are lost when the process exits.
 #[derive(Default)]
 pub struct MemoryStore {
     records: std::sync::RwLock<std::collections::HashMap<CustomId, RoutingRecord>>,
@@ -107,6 +139,10 @@ pub struct SqliteStore {
     connection: std::sync::Arc<std::sync::Mutex<rusqlite::Connection>>,
 }
 impl SqliteStore {
+    /// Opens or creates the SQLite database and initializes its routing table.
+    ///
+    /// The Store uses WAL mode and FULL synchronous writes. The returned Store
+    /// reports [StoreDurability::Durable].
     pub async fn open(path: impl AsRef<std::path::Path>) -> anyhow::Result<Self> {
         let connection = rusqlite::Connection::open(path)?;
         connection.execute_batch(
@@ -193,6 +229,10 @@ pub struct FileStore {
     records: std::sync::Arc<std::sync::RwLock<std::collections::HashMap<CustomId, RoutingRecord>>>,
 }
 impl FileStore {
+    /// Opens an existing JSON snapshot or starts with an empty Store.
+    ///
+    /// Parent directories are created when the first snapshot is persisted.
+    /// The returned Store reports [StoreDurability::Durable].
     pub fn open(path: impl Into<std::path::PathBuf>) -> anyhow::Result<Self> {
         use std::io::Read as _;
         let path = path.into();

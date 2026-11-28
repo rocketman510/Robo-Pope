@@ -7,16 +7,23 @@ use crate::page::execution::{SelectedChannel,SelectedMentionable,SelectedRole,Se
 #[derive(Debug,Clone)]
 /// One value returned by a submitted Modal input.
 pub enum SubmittedValue {
+    /// Text Input content.
     Text(String),
     /// Radio Group selection. Zero values represent None; one value is a scalar String.
     Strings(Vec<String>),
     /// String Select and Checkbox Group submissions, which always deserialize as lists.
     StringList(Vec<String>),
+    /// Selected User entities.
     Users(Vec<SelectedUser>),
+    /// Selected Role entities.
     Roles(Vec<SelectedRole>),
+    /// Selected User or Role entities.
     Mentionables(Vec<SelectedMentionable>),
+    /// Selected Channel entities.
     Channels(Vec<SelectedChannel>),
+    /// Uploaded file metadata and URLs. File bytes are not downloaded.
     Files(Vec<serenity::all::Attachment>),
+    /// Single Checkbox state.
     Boolean(bool),
 }
 #[derive(Debug,Clone,Default)]

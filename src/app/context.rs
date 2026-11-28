@@ -10,7 +10,9 @@ use crate::page::{ModalRender, RenderedMessage, Selection};
 
 /// Render-time context for resolving dynamic Page properties and Frame contents.
 pub struct RenderCtx<D = Arc<()>> {
+    /// Clone of the App whose definition is currently being rendered.
     pub app: App<D>,
+    /// Stable Page or Modal definition ID for this render.
     pub definition_id: Arc<str>,
 }
 impl<D: Clone> Clone for RenderCtx<D> {
@@ -22,9 +24,13 @@ impl<D> RenderCtx<D> {
 
 /// Interaction-specific view of the App with correctly scoped Discord response operations.
 pub struct Ctx<D = Arc<()>> {
+    /// Clone of the App that dispatched this interaction.
     pub app: App<D>,
+    /// Original Serenity interaction that invoked the execution.
     pub interaction: Arc<Interaction>,
+    /// Serenity HTTP client used for interaction responses.
     pub http: Arc<Http>,
+    /// Typed selection payload when the interaction came from a Select menu.
     pub selection: Option<Selection>,
     acknowledged: Arc<AtomicBool>,
 }
