@@ -40,6 +40,16 @@ pub const SELECT_PLACEHOLDER_MAX_CHARS: usize = 150;
 pub const SELECT_OPTION_MAX_CHARS: usize = 100;
 /// Maximum options in a Modal Select.
 pub const MODAL_SELECT_MAX_OPTIONS: usize = 25;
+/// Maximum options in a Modal Radio Group or Checkbox Group.
+pub const MODAL_GROUP_MAX_OPTIONS: usize = 10;
+/// Minimum options in a Modal Checkbox Group.
+pub const CHECKBOX_GROUP_MIN_OPTIONS: usize = 1;
+/// Minimum options in a Modal Radio Group.
+pub const RADIO_GROUP_MIN_OPTIONS: usize = 2;
+/// Maximum Discord Button or Link Button label length.
+pub const BUTTON_LABEL_MAX_CHARS: usize = 80;
+/// Maximum Discord Link Button URL length.
+pub const LINK_BUTTON_URL_MAX_CHARS: usize = 512;
 
 // Count nested components recursively, but keep semantic budgets separate:
 // descriptions and select labels do not consume the Text Display character

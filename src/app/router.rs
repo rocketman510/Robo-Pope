@@ -180,7 +180,7 @@ fn extract_modal_submission(
                 let id = menu.custom_id.to_string();
                 let values: Vec<String> = menu.values.iter().map(ToString::to_string).collect();
                 let value = match &menu.kind {
-                    SelectMenuKind::String { .. } => crate::page::SubmittedValue::Strings(values),
+                    SelectMenuKind::String { .. } => crate::page::SubmittedValue::StringList(values),
                     SelectMenuKind::User { .. } => {
                         let selected = values.iter().map(|value| {
                             Ok(crate::page::SelectedUser {
@@ -272,7 +272,7 @@ fn extract_modal_submission(
             LabelComponent::CheckboxGroup(group) => {
                 submission.values.insert(
                     group.custom_id.to_string(),
-                    crate::page::SubmittedValue::Strings(group.values.iter().map(ToString::to_string).collect()),
+                    crate::page::SubmittedValue::StringList(group.values.iter().map(ToString::to_string).collect()),
                 );
             }
             LabelComponent::Checkbox(checkbox) => {

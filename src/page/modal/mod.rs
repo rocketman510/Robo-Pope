@@ -327,10 +327,30 @@ impl<T, D> Modal<T, D> {
                 }
                 ModalInput::Checkbox(v) => (&v.id, &v.label),
                 ModalInput::CheckboxGroup(v) => {
+                    anyhow::ensure!(
+                        (crate::page::limits::CHECKBOX_GROUP_MIN_OPTIONS
+                            ..=crate::page::limits::MODAL_GROUP_MAX_OPTIONS)
+                            .contains(&v.options.len()),
+                        "Modal '{}' Checkbox Group '{}' must contain between {} and {} options",
+                        self.id,
+                        v.id,
+                        crate::page::limits::CHECKBOX_GROUP_MIN_OPTIONS,
+                        crate::page::limits::MODAL_GROUP_MAX_OPTIONS
+                    );
                     validate_static_options(&v.options, &self.id, &v.id)?;
                     (&v.id, &v.label)
                 }
                 ModalInput::RadioGroup(v) => {
+                    anyhow::ensure!(
+                        (crate::page::limits::RADIO_GROUP_MIN_OPTIONS
+                            ..=crate::page::limits::MODAL_GROUP_MAX_OPTIONS)
+                            .contains(&v.options.len()),
+                        "Modal '{}' Radio Group '{}' must contain between {} and {} options",
+                        self.id,
+                        v.id,
+                        crate::page::limits::RADIO_GROUP_MIN_OPTIONS,
+                        crate::page::limits::MODAL_GROUP_MAX_OPTIONS
+                    );
                     validate_static_options(&v.options, &self.id, &v.id)?;
                     (&v.id, &v.label)
                 }

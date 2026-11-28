@@ -47,9 +47,9 @@ impl RenderedMessage {
 /// Validates a resolved component tree against the Discord component and text budgets.
 /// Validation occurs after dynamic properties and Frame contents have been expanded.
 pub(crate) fn validate_component<T, D>(
-    _component:&super::component::Component<T, D>
+    component:&super::component::Component<T, D>
 )->anyhow::Result<()> {
-    use super::component::{Component, ContainerItem, SectionAccessory};
+    use super::component::{ButtonSlot, Component, ContainerItem, SectionAccessory};
     use super::value::{Slot, Value};
 
     fn text_chars<T, D>(value: &super::value::Value<String, T, D>) -> usize {
@@ -59,7 +59,21 @@ pub(crate) fn validate_component<T, D>(
         }
     }
 
-    match _component {
+    fn validate_static_length<T, D>(
+        value: &Value<String, T, D>,
+        maximum: usize,
+        field: &str,
+    ) -> anyhow::Result<()> {
+        if let Value::Static(text) = value {
+            anyhow::ensure!(
+                text.chars().count() <= maximum,
+                "{field} exceeds {maximum} characters"
+            );
+        }
+        Ok(())
+    }
+
+    match component {
         Component::Text(text) => {
             anyhow::ensure!(
                 text_chars(&text.content) <= super::limits::MESSAGE_MAX_TEXT_DISPLAY_CHARS,
@@ -100,7 +114,13 @@ pub(crate) fn validate_component<T, D>(
                             );
                         }
                     }
-                    SectionAccessory::Button(_) => {}
+                    SectionAccessory::Button(button) => {
+                        validate_static_length(
+                            &button.label,
+                            super::limits::BUTTON_LABEL_MAX_CHARS,
+                            "Button label",
+                        )?;
+                    }
                 }
             }
         }
@@ -125,6 +145,28 @@ pub(crate) fn validate_component<T, D>(
                 super::limits::BUTTON_ROW_MIN_BUTTONS,
                 super::limits::BUTTON_ROW_MAX_BUTTONS
             );
+            for slot in [&row.slots.0, &row.slots.1, &row.slots.2, &row.slots.3, &row.slots.4] {
+                match slot {
+                    ButtonSlot::Button(button) => validate_static_length(
+                        &button.label,
+                        super::limits::BUTTON_LABEL_MAX_CHARS,
+                        "Button label",
+                    )?,
+                    ButtonSlot::LinkButton(button) => {
+                        validate_static_length(
+                            &button.label,
+                            super::limits::BUTTON_LABEL_MAX_CHARS,
+                            "Link Button label",
+                        )?;
+                        validate_static_length(
+                            &button.url,
+                            super::limits::LINK_BUTTON_URL_MAX_CHARS,
+                            "Link Button URL",
+                        )?;
+                    }
+                    ButtonSlot::Empty => {}
+                }
+            }
         }
         Component::MediaGallery(gallery) => {
             anyhow::ensure!(
@@ -151,12 +193,60 @@ pub(crate) fn validate_component<T, D>(
                 menu.options.len() <= super::limits::STRING_SELECT_MAX_OPTIONS,
                 "String Select has too many options"
             );
+            if let Some(Value::Static(placeholder)) = &menu.placeholder {
+                anyhow::ensure!(
+                    placeholder.chars().count() <= super::limits::SELECT_PLACEHOLDER_MAX_CHARS,
+                    "String Select placeholder exceeds {} characters",
+                    super::limits::SELECT_PLACEHOLDER_MAX_CHARS
+                );
+            }
+            for option in &menu.options {
+                validate_static_length(
+                    &option.label,
+                    super::limits::SELECT_OPTION_MAX_CHARS,
+                    "String Select option label",
+                )?;
+                anyhow::ensure!(
+                    option.value.chars().count() <= super::limits::SELECT_OPTION_MAX_CHARS,
+                    "String Select option value exceeds {} characters",
+                    super::limits::SELECT_OPTION_MAX_CHARS
+                );
+                if let Some(Value::Static(description)) = &option.description {
+                    anyhow::ensure!(
+                        description.chars().count() <= super::limits::SELECT_OPTION_MAX_CHARS,
+                        "String Select option description exceeds {} characters",
+                        super::limits::SELECT_OPTION_MAX_CHARS
+                    );
+                }
+                if let Value::Static(disabled) = &option.disabled {
+                    anyhow::ensure!(
+                        !disabled,
+                        "Discord String Select options do not support per-option disabled state"
+                    );
+                }
+            }
         }
         Component::Select(_) => {}
-        Component::Separator(_)
-        | Component::File(_)
-        | Component::Button(_)
-        | Component::LinkButton(_) => {}
+        Component::Button(button) => {
+            validate_static_length(
+                &button.label,
+                super::limits::BUTTON_LABEL_MAX_CHARS,
+                "Button label",
+            )?;
+        }
+        Component::LinkButton(button) => {
+            validate_static_length(
+                &button.label,
+                super::limits::BUTTON_LABEL_MAX_CHARS,
+                "Link Button label",
+            )?;
+            validate_static_length(
+                &button.url,
+                super::limits::LINK_BUTTON_URL_MAX_CHARS,
+                "Link Button URL",
+            )?;
+        }
+        Component::Separator(_) | Component::File(_) => {}
     }
     Ok(())
 }

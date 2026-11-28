@@ -113,10 +113,10 @@ impl<D: Clone + Send + Sync + 'static> Ctx<D> {
     /// Updates the message containing the component that triggered this interaction.
     pub fn edit_message(&self, message: RenderedMessage) -> BoxFuture<'_, anyhow::Result<()>> {
         Box::pin(async move {
-            self.acknowledge_once()?;
-            let (id, token) = self.credentials()?;
             anyhow::ensure!(matches!(self.interaction.as_ref(), Interaction::Component(_)),
                 "edit_message requires a Component interaction");
+            let (id, token) = self.credentials()?;
+            self.acknowledge_once()?;
             let (components, attachments) = message.into_parts();
             let mut payload = CreateInteractionResponseMessage::new()
                 .components(components)
