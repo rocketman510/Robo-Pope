@@ -141,3 +141,160 @@ async fn a_revision_cannot_be_attached_to_an_unknown_message() {
         "missing".into(), "2026-12-02T12:07:00.000Z".into(), "content".into(),
     ).await.is_err());
 }
+
+#[tokio::test]
+async fn revisions_query_returns_the_full_history_in_chronological_order() {
+    let db = MessageDatabase::in_memory().unwrap();
+    db.ingest_batch(vec![message("700", "original")]).await.unwrap();
+    db.append_revision(
+        "700".into(), "2026-12-02T12:08:00.000Z".into(), "edit one".into(),
+    ).await.unwrap();
+    db.append_revision(
+        "700".into(), "2026-12-02T12:09:00.000Z".into(), "edit two".into(),
+    ).await.unwrap();
+
+    let revisions = db.revisions("700".into()).await.unwrap();
+    assert_eq!(revisions.len(), 3);
+    assert!(revisions[0].original);
+    assert_eq!(revisions[0].content, "original");
+    assert_eq!(revisions[1].content, "edit one");
+    assert_eq!(revisions[2].content, "edit two");
+}
+
+#[tokio::test]
+async fn repeating_the_same_edit_event_is_idempotent() {
+    let db = MessageDatabase::in_memory().unwrap();
+    db.ingest_batch(vec![message("701", "original")]).await.unwrap();
+
+    let timestamp = "2026-12-02T12:10:00.000Z".to_owned();
+    let first = db.append_revision(
+        "701".into(), timestamp.clone(), "same edit".into(),
+    ).await.unwrap();
+    let second = db.append_revision(
+        "701".into(), timestamp, "same edit".into(),
+    ).await.unwrap();
+
+    assert_eq!(first, second);
+    assert_eq!(db.revision_count("701".into()).await.unwrap(), 2);
+}
+
+#[tokio::test]
+async fn interaction_query_exposes_add_remove_like_and_super_flags() {
+    let db = MessageDatabase::in_memory().unwrap();
+    db.ingest_batch(vec![message("702", "hello")]).await.unwrap();
+
+    let event = MessageInteractionInput {
+        discord_message_id: "702".into(),
+        react_emoji_id: "thumbsup".into(),
+        timestamp: "2026-12-02T12:11:00.000Z".into(),
+        react_user_id: "user-1".into(),
+        is_add: true,
+        is_super: true,
+        is_like: true,
+    };
+    db.record_interaction(event).await.unwrap();
+
+    let events = db.interactions("702".into()).await.unwrap();
+    assert_eq!(events.len(), 1);
+    assert!(events[0].is_add);
+    assert!(events[0].is_super);
+    assert!(events[0].is_like);
+}
+
+#[tokio::test]
+async fn concurrent_live_and_historical_ingest_never_duplicate_a_message() {
+    let db = MessageDatabase::in_memory().unwrap();
+    let live_db = db.clone();
+    let history_db = db.clone();
+
+    let (live, history) = tokio::join!(
+        live_db.ingest_batch(vec![message("703", "same message")]),
+        history_db.ingest_batch(vec![message("703", "same message")]),
+    );
+
+    let live = live.unwrap();
+    let history = history.unwrap();
+    let mut flags = vec![live[0], history[0]];
+    flags.sort_unstable();
+
+    // Exactly one writer observes the message as new; the other observes it
+    // as already indexed. They share the same transactionally protected DB.
+    assert_eq!(flags, vec![false, true]);
+    assert_eq!(db.revision_count("703".into()).await.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn live_insert_during_history_scan_is_not_mistaken_for_a_clean_boundary() {
+    use crate::app::message_indexer::{BoundaryDecision, IndexBoundary};
+
+    let db = MessageDatabase::in_memory().unwrap();
+    // The live Gateway handler records the newest message while the indexer
+    // is still working through older messages in this channel.
+    db.ingest_batch(vec![message("704", "live newest")]).await.unwrap();
+
+    let first_page = db.ingest_batch(vec![
+        message("704", "live newest"),
+        message("705", "older, not yet indexed"),
+        message("706", "oldest, not yet indexed"),
+    ]).await.unwrap();
+
+    assert_eq!(first_page, vec![true, false, false]);
+
+    let mut boundary = IndexBoundary::default();
+    assert_eq!(boundary.observe_batch(&first_page), BoundaryDecision::Continue);
+    assert!(boundary.has_discontinuity());
+
+    let older_page = db.ingest_batch(vec![
+        message("707", "even older, not yet indexed"),
+        message("708", "even older, not yet indexed"),
+    ]).await.unwrap();
+    assert_eq!(older_page, vec![false, false]);
+    assert_eq!(boundary.observe_batch(&older_page), BoundaryDecision::Continue);
+
+    // Once an older section has actually been indexed, it forms the complete
+    // older run that confirms the boundary.
+    db.ingest_batch(vec![
+        message("709", "previously indexed"),
+        message("710", "previously indexed"),
+    ]).await.unwrap();
+    let existing_page = db.ingest_batch(vec![
+        message("709", "previously indexed"),
+        message("710", "previously indexed"),
+    ]).await.unwrap();
+    assert_eq!(existing_page, vec![true, true]);
+    assert_eq!(boundary.observe_batch(&existing_page), BoundaryDecision::Stop);
+}
+
+#[tokio::test]
+async fn file_database_preserves_messages_after_reopening() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static NEXT_FILE: AtomicU64 = AtomicU64::new(0);
+    let path = std::env::temp_dir().join(format!(
+        "robo-pope-message-index-{}-{}.sqlite",
+        std::process::id(),
+        NEXT_FILE.fetch_add(1, Ordering::Relaxed),
+    ));
+
+    {
+        let db = MessageDatabase::open(&path).unwrap();
+        db.ingest_batch(vec![message("711", "persistent message")]).await.unwrap();
+        db.append_revision(
+            "711".into(),
+            "2026-12-02T12:12:00.000Z".into(),
+            "persistent edit".into(),
+        ).await.unwrap();
+    }
+
+    {
+        let db = MessageDatabase::open(&path).unwrap();
+        assert_eq!(
+            db.latest_revision("711".into()).await.unwrap().unwrap().content,
+            "persistent edit",
+        );
+    }
+
+    let _ = std::fs::remove_file(&path);
+    let _ = std::fs::remove_file(path.with_extension("sqlite-wal"));
+    let _ = std::fs::remove_file(path.with_extension("sqlite-shm"));
+}

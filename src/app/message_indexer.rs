@@ -354,6 +354,8 @@ impl MessageDatabase {
         content: String,
     ) -> anyhow::Result<String> {
         self.with_connection(move |connection| {
+            use rusqlite::OptionalExtension;
+
             let transaction = connection.transaction()?;
             let exists: bool = transaction.query_row(
                 "SELECT EXISTS(
