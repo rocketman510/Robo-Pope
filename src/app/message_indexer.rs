@@ -531,3 +531,289 @@ fn insert_revision(
     }
     Ok(())
 }
+
+
+/// Summary of a historical indexing pass.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct IndexReport {
+    pub channels_scanned: u64,
+    pub messages_inserted: u64,
+    pub channel_errors: u64,
+    pub guild_errors: u64,
+}
+
+/// Walks Discord channel history and stores the messages in the application database.
+#[derive(Clone)]
+pub struct MessageIndexer {
+    database: MessageDatabase,
+}
+
+impl MessageIndexer {
+    pub fn new(database: MessageDatabase) -> Self {
+        Self { database }
+    }
+
+    /// Indexes each supplied guild sequentially. A failure to enumerate one
+    /// guild or one channel is logged and does not prevent the remaining work.
+    pub async fn index_guilds(
+        &self,
+        http: &serenity::http::Http,
+        guild_ids: &[serenity::all::GuildId],
+    ) -> IndexReport {
+        use serenity::all::{ChannelType, GenericChannelId};
+
+        let mut report = IndexReport::default();
+
+        for &guild_id in guild_ids {
+            let channels = match http.get_channels(guild_id).await {
+                Ok(channels) => channels,
+                Err(error) => {
+                    eprintln!("Message indexer: failed to list channels for guild {guild_id}: {error}");
+                    report.guild_errors += 1;
+                    continue;
+                }
+            };
+
+            let mut message_channels: std::collections::BTreeMap<u64, (GenericChannelId, serenity::all::GuildId)> =
+                std::collections::BTreeMap::new();
+
+            for channel in &channels {
+                if channel.is_text_based() {
+                    message_channels.insert(channel.id.get(), (channel.id.widen(), guild_id));
+                }
+            }
+
+            match http.get_guild_active_threads(guild_id).await {
+                Ok(threads) => {
+                    for thread in threads.threads {
+                        message_channels.insert(thread.id.get(), (thread.id.widen(), guild_id));
+                    }
+                }
+                Err(error) => {
+                    eprintln!("Message indexer: failed to list active threads for guild {guild_id}: {error}");
+                    report.guild_errors += 1;
+                }
+            }
+
+            // Forum posts are threads, not messages in the forum parent.
+            // Include public and private archived threads wherever Discord
+            // permits the bot to enumerate them.
+            for parent in &channels {
+                if !matches!(parent.base.kind, ChannelType::Text | ChannelType::News | ChannelType::Forum) {
+                    continue;
+                }
+
+                match archived_public_threads(http, parent.id).await {
+                    Ok(threads) => {
+                        for thread in threads {
+                            message_channels.insert(thread.id.get(), (thread.id.widen(), guild_id));
+                        }
+                    }
+                    Err(error) => {
+                        eprintln!("Message indexer: failed to list archived public threads for channel {}: {error}", parent.id);
+                        report.channel_errors += 1;
+                    }
+                }
+
+                match archived_private_threads(http, parent.id).await {
+                    Ok(threads) => {
+                        for thread in threads {
+                            message_channels.insert(thread.id.get(), (thread.id.widen(), guild_id));
+                        }
+                    }
+                    Err(error) => {
+                        // Discord requires Manage Threads to enumerate all private
+                        // archives. Joined private archives are queried separately.
+                        eprintln!("Message indexer: could not enumerate all private archives for channel {}: {error}", parent.id);
+                        report.channel_errors += 1;
+                    }
+                }
+
+                match joined_archived_private_threads(http, parent.id).await {
+                    Ok(threads) => {
+                        for thread in threads {
+                            message_channels.insert(thread.id.get(), (thread.id.widen(), guild_id));
+                        }
+                    }
+                    Err(error) => {
+                        eprintln!("Message indexer: failed to list joined archived private threads for channel {}: {error}", parent.id);
+                        report.channel_errors += 1;
+                    }
+                }
+            }
+
+            for (_, (channel_id, parent_guild_id)) in message_channels {
+                report.channels_scanned += 1;
+                match self.index_channel(http, channel_id, parent_guild_id).await {
+                    Ok(inserted) => report.messages_inserted += inserted,
+                    Err(error) => {
+                        eprintln!("Message indexer: failed to index channel {channel_id}: {error:#}");
+                        report.channel_errors += 1;
+                    }
+                }
+            }
+        }
+
+        report
+    }
+
+    /// Fetches messages newest-first in batches of 100.
+    ///
+    /// The boundary observes database existence before this page is
+    /// inserted. The database performs that read and insertion atomically,
+    /// serializing this work against live Gateway ingestion.
+    pub async fn index_channel(
+        &self,
+        http: &serenity::http::Http,
+        channel_id: serenity::all::GenericChannelId,
+        guild_id: serenity::all::GuildId,
+    ) -> anyhow::Result<u64> {
+        use serenity::all::GetMessages;
+
+        let mut boundary = IndexBoundary::default();
+        let mut before = None;
+        let mut inserted_count = 0_u64;
+
+        loop {
+            let mut request = GetMessages::new().limit(100);
+            if let Some(message_id) = before {
+                request = request.before(message_id);
+            }
+
+            let messages = channel_id.messages(http, request).await?;
+            if messages.is_empty() {
+                break;
+            }
+
+            let mut inputs = Vec::with_capacity(messages.len());
+            for message in &messages {
+                inputs.push(message_to_input(message, guild_id));
+            }
+
+            let already_indexed = self.database.ingest_batch(inputs).await?;
+            inserted_count += already_indexed.iter().filter(|indexed| !**indexed).count() as u64;
+
+            let decision = boundary.observe_batch(&already_indexed);
+            if decision == BoundaryDecision::Stop {
+                break;
+            }
+
+            // Discord returns newest-to-oldest. The final message in this
+            // response is therefore the oldest one and the next before cursor.
+            let oldest_id = messages.last().expect("non-empty page").id;
+            if before == Some(oldest_id) {
+                anyhow::bail!("Discord returned a repeated pagination cursor for channel {channel_id}");
+            }
+            before = Some(oldest_id);
+
+            if messages.len() < 100 {
+                // We reached the end of this channel's accessible history.
+                break;
+            }
+        }
+
+        Ok(inserted_count)
+    }
+}
+
+fn message_to_input(
+    message: &serenity::all::Message,
+    guild_id: serenity::all::GuildId,
+) -> MessageInput {
+    let nickname = message.member.as_ref()
+        .and_then(|member| member.nick.as_ref())
+        .map(ToString::to_string);
+
+    MessageInput {
+        discord_message_id: message.id.to_string(),
+        guild_id: Some(message.guild_id.unwrap_or(guild_id).to_string()),
+        channel_id: message.channel_id.to_string(),
+        timestamp: message.timestamp.to_string(),
+        author_id: message.author.id.to_string(),
+        author_nickname_at_time_of_send: nickname,
+        author_username_at_time_of_send: message.author.name.clone(),
+        reply_to_id: message.message_reference.as_ref()
+            .and_then(|reference| reference.message_id)
+            .map(|id| id.to_string()),
+        bot: message.author.bot(),
+        content: message.content.clone(),
+    }
+}
+
+async fn archived_public_threads(
+    http: &serenity::http::Http,
+    parent_id: serenity::all::ChannelId,
+) -> anyhow::Result<Vec<serenity::all::GuildThread>> {
+    let mut result = Vec::new();
+    let mut before = None;
+
+    loop {
+        let page = http.get_channel_archived_public_threads(parent_id, before, Some(100)).await?;
+        if page.threads.is_empty() {
+            break;
+        }
+
+        before = page.threads.last()
+            .and_then(|thread| thread.thread_metadata.archive_timestamp);
+        let has_more = page.has_more;
+        result.extend(page.threads);
+
+        if !has_more || before.is_none() {
+            break;
+        }
+    }
+
+    Ok(result)
+}
+
+async fn archived_private_threads(
+    http: &serenity::http::Http,
+    parent_id: serenity::all::ChannelId,
+) -> anyhow::Result<Vec<serenity::all::GuildThread>> {
+    let mut result = Vec::new();
+    let mut before = None;
+
+    loop {
+        let page = http.get_channel_archived_private_threads(parent_id, before, Some(100)).await?;
+        if page.threads.is_empty() {
+            break;
+        }
+
+        before = page.threads.last()
+            .and_then(|thread| thread.thread_metadata.archive_timestamp);
+        let has_more = page.has_more;
+        result.extend(page.threads);
+
+        if !has_more || before.is_none() {
+            break;
+        }
+    }
+
+    Ok(result)
+}
+
+async fn joined_archived_private_threads(
+    http: &serenity::http::Http,
+    parent_id: serenity::all::ChannelId,
+) -> anyhow::Result<Vec<serenity::all::GuildThread>> {
+    let mut result = Vec::new();
+    let mut before = None;
+
+    loop {
+        let page = http.get_channel_joined_archived_private_threads(parent_id, before, Some(100)).await?;
+        if page.threads.is_empty() {
+            break;
+        }
+
+        before = page.threads.last()
+            .map(|thread| serenity::all::ChannelId::new(thread.id.get()));
+        let has_more = page.has_more;
+        result.extend(page.threads);
+
+        if !has_more || before.is_none() {
+            break;
+        }
+    }
+
+    Ok(result)
+}
