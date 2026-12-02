@@ -109,6 +109,7 @@ async fn reaction_add_remove_and_super_reaction_are_preserved_as_events() {
         react_user_id: "user-1".into(),
         is_add: true,
         is_super: true,
+        is_like: true,
     };
     let mut remove = add.clone();
     remove.timestamp = "2026-12-02T12:05:00.000Z".into();

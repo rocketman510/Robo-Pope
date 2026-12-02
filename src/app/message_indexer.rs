@@ -138,6 +138,7 @@ pub struct MessageInteractionInput {
     pub react_user_id: String,
     pub is_add: bool,
     pub is_super: bool,
+    pub is_like: bool,
 }
 
 /// SQLite-backed message history, separate from the framework routing Store.
@@ -197,7 +198,8 @@ impl MessageDatabase {
                  timestamp TEXT NOT NULL,
                  react_user_id TEXT NOT NULL,
                  is_add INTEGER NOT NULL CHECK (is_add IN (0, 1)),
-                 is_super INTEGER NOT NULL CHECK (is_super IN (0, 1))
+                 is_super INTEGER NOT NULL CHECK (is_super IN (0, 1)),
+                 is_like INTEGER NOT NULL CHECK (is_like IN (0, 1))
              );
              CREATE INDEX IF NOT EXISTS message_interactions_message_timestamp
                  ON message_interactions (discord_message_id, timestamp DESC);"
@@ -397,12 +399,12 @@ impl MessageDatabase {
         self.with_connection(move |connection| {
             let transaction = connection.transaction()?;
             let hash = interaction_hash(&interaction);
-            let existing: Option<(String, String, String, String, bool, bool)> = transaction.query_row(
-                "SELECT discord_message_id, react_emoji_id, timestamp, react_user_id, is_add, is_super
+            let existing: Option<(String, String, String, String, bool, bool, bool)> = transaction.query_row(
+                "SELECT discord_message_id, react_emoji_id, timestamp, react_user_id, is_add, is_super, is_like
                  FROM message_interactions WHERE hash = ?1",
                 [&hash],
                 |row| Ok((
-                    row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?
+                    row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?
                 )),
             ).optional()?;
 
@@ -415,6 +417,7 @@ impl MessageDatabase {
                         interaction.react_user_id.clone(),
                         interaction.is_add,
                         interaction.is_super,
+                        interaction.is_like,
                     );
                     anyhow::ensure!(existing == requested, "XXH3-128 interaction hash collision");
                 }
@@ -422,8 +425,8 @@ impl MessageDatabase {
                     transaction.execute(
                         "INSERT INTO message_interactions (
                             hash, discord_message_id, react_emoji_id, timestamp,
-                            react_user_id, is_add, is_super
-                        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                            react_user_id, is_add, is_super, is_like
+                        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                         rusqlite::params![
                             hash,
                             interaction.discord_message_id,
@@ -432,6 +435,7 @@ impl MessageDatabase {
                             interaction.react_user_id,
                             interaction.is_add,
                             interaction.is_super,
+                            interaction.is_like,
                         ],
                     )?;
                 }
@@ -490,6 +494,7 @@ fn interaction_hash(interaction: &MessageInteractionInput) -> String {
     }
     bytes.push(u8::from(interaction.is_add));
     bytes.push(u8::from(interaction.is_super));
+    bytes.push(u8::from(interaction.is_like));
     format!("{:032x}", xxhash_rust::xxh3::xxh3_128(&bytes))
 }
 
