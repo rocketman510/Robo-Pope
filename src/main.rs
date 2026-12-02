@@ -251,10 +251,49 @@ impl DemoHandler {
         }
     }
 
-    async fn store_reaction(&self, reaction: &Reaction, is_add: bool) {
+    async fn store_reaction(
+        &self,
+        ctx: &Context,
+        reaction: &Reaction,
+        old_message: Option<&Message>,
+        is_add: bool,
+    ) {
         let Some(user_id) = reaction.user_id else {
             return;
         };
+
+        // message_interactions intentionally references message_metadata.
+        // A reaction event can race message ingestion or refer to a message
+        // that was not previously observed, so hydrate the parent first.
+        let message_id = reaction.message_id.to_string();
+        match self.app.db.messages.contains_message(message_id.clone()).await {
+            Ok(true) => {}
+            Ok(false) => {
+                let fetched;
+                let message = if let Some(message) = old_message {
+                    message
+                } else {
+                    fetched = match reaction.channel_id.message(&ctx.http, reaction.message_id).await {
+                        Ok(message) => message,
+                        Err(error) => {
+                            eprintln!("Message indexer: could not fetch message {} for reaction: {error}", reaction.message_id);
+                            return;
+                        }
+                    };
+                    &fetched
+                };
+
+                let input = message_to_input(message, message.guild_id);
+                if let Err(error) = self.app.db.messages.ingest_batch(vec![input]).await {
+                    eprintln!("Message indexer: could not store parent message {} for reaction: {error:#}", reaction.message_id);
+                    return;
+                }
+            }
+            Err(error) => {
+                eprintln!("Message indexer: failed checking parent message {} for reaction: {error:#}", reaction.message_id);
+                return;
+            }
+        }
 
         let emoji = reaction.emoji.as_data();
         let is_like = reaction.emoji.unicode_eq("👍")
@@ -386,12 +425,12 @@ impl EventHandler for DemoHandler {
                 }
             }
 
-            FullEvent::ReactionAdd { add_reaction, .. } => {
-                self.store_reaction(add_reaction, true).await;
+            FullEvent::ReactionAdd { old_message_if_available, add_reaction } => {
+                self.store_reaction(ctx, add_reaction, old_message_if_available.as_ref(), true).await;
             }
 
-            FullEvent::ReactionRemove { removed_reaction, .. } => {
-                self.store_reaction(removed_reaction, false).await;
+            FullEvent::ReactionRemove { old_message_if_available, removed_reaction } => {
+                self.store_reaction(ctx, removed_reaction, old_message_if_available.as_ref(), false).await;
             }
 
             FullEvent::InteractionCreate { interaction, .. } => {
