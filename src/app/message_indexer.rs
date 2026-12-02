@@ -455,6 +455,8 @@ impl MessageDatabase {
         interaction: MessageInteractionInput,
     ) -> anyhow::Result<String> {
         self.with_connection(move |connection| {
+            use rusqlite::OptionalExtension;
+
             let transaction = connection.transaction()?;
             let hash = interaction_hash(&interaction);
             let existing: Option<(String, String, String, String, bool, bool, bool)> = transaction.query_row(
@@ -825,12 +827,12 @@ pub fn message_to_input(
         timestamp: message.timestamp.to_string(),
         author_id: message.author.id.to_string(),
         author_nickname_at_time_of_send: nickname,
-        author_username_at_time_of_send: message.author.name.clone(),
+        author_username_at_time_of_send: message.author.name.to_string(),
         reply_to_id: message.message_reference.as_ref()
             .and_then(|reference| reference.message_id)
             .map(|id| id.to_string()),
         bot: message.author.bot(),
-        content: message.content.clone(),
+        content: message.content.to_string(),
     }
 }
 
