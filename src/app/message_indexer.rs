@@ -524,6 +524,36 @@ impl MessageDatabase {
         }).await
     }
 
+    /// Returns the current reaction associations for a message.
+    pub async fn interactions(&self, message_id: String) -> anyhow::Result<Vec<MessageInteractionRecord>> {
+        self.with_connection(move |connection| {
+            let mut statement = connection.prepare(
+                "SELECT hash, discord_message_id, react_emoji_id, timestamp,
+                        react_user_id, is_super, is_like
+                 FROM message_interactions
+                 WHERE discord_message_id = ?1
+                 ORDER BY timestamp ASC, rowid ASC"
+            )?;
+            let rows = statement.query_map([&message_id], |row| {
+                Ok(MessageInteractionRecord {
+                    hash: row.get(0)?,
+                    discord_message_id: row.get(1)?,
+                    react_emoji_id: row.get(2)?,
+                    timestamp: row.get(3)?,
+                    react_user_id: row.get(4)?,
+                    is_super: row.get(5)?,
+                    is_like: row.get(6)?,
+                })
+            })?;
+
+            let mut interactions = Vec::new();
+            for interaction in rows {
+                interactions.push(interaction?);
+            }
+            Ok(interactions)
+        }).await
+    }
+
     pub async fn interaction_count(&self, message_id: String) -> anyhow::Result<u64> {
         self.with_connection(move |connection| {
             let count: i64 = connection.query_row(

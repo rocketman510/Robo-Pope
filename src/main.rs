@@ -244,7 +244,7 @@ impl DemoHandler {
             .unwrap_or_else(|| Timestamp::now().to_string());
 
         if let Err(error) = self.app.db.messages
-            .append_revision(message_id.clone(), timestamp, new_message.content.clone())
+            .append_revision(message_id.clone(), timestamp, new_message.content.to_string())
             .await
         {
             eprintln!("Message indexer: failed to preserve edit for message {message_id}: {error:#}");
