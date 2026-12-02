@@ -136,7 +136,6 @@ pub struct MessageInteractionInput {
     pub react_emoji_id: String,
     pub timestamp: String,
     pub react_user_id: String,
-    pub is_add: bool,
     pub is_super: bool,
     pub is_like: bool,
 }
@@ -148,7 +147,6 @@ pub struct MessageInteractionRecord {
     pub react_emoji_id: String,
     pub timestamp: String,
     pub react_user_id: String,
-    pub is_add: bool,
     pub is_super: bool,
     pub is_like: bool,
 }
@@ -209,7 +207,6 @@ impl MessageDatabase {
                  react_emoji_id TEXT NOT NULL,
                  timestamp TEXT NOT NULL,
                  react_user_id TEXT NOT NULL,
-                 is_add INTEGER NOT NULL CHECK (is_add IN (0, 1)),
                  is_super INTEGER NOT NULL CHECK (is_super IN (0, 1)),
                  is_like INTEGER NOT NULL CHECK (is_like IN (0, 1))
              );
@@ -450,6 +447,8 @@ impl MessageDatabase {
     }
 
     /// Records reaction add/remove events without deleting earlier events.
+    /// Inserts or refreshes a user's current reaction on a message.
+    /// The timestamp is the message's creation timestamp.
     pub async fn record_interaction(
         &self,
         interaction: MessageInteractionInput,
@@ -459,12 +458,12 @@ impl MessageDatabase {
 
             let transaction = connection.transaction()?;
             let hash = interaction_hash(&interaction);
-            let existing: Option<(String, String, String, String, bool, bool, bool)> = transaction.query_row(
-                "SELECT discord_message_id, react_emoji_id, timestamp, react_user_id, is_add, is_super, is_like
+            let existing: Option<(String, String, String, String, bool, bool)> = transaction.query_row(
+                "SELECT discord_message_id, react_emoji_id, timestamp, react_user_id, is_super, is_like
                  FROM message_interactions WHERE hash = ?1",
                 [&hash],
                 |row| Ok((
-                    row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?
+                    row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?
                 )),
             ).optional()?;
 
@@ -475,7 +474,6 @@ impl MessageDatabase {
                         interaction.react_emoji_id.clone(),
                         interaction.timestamp.clone(),
                         interaction.react_user_id.clone(),
-                        interaction.is_add,
                         interaction.is_super,
                         interaction.is_like,
                     );
@@ -485,15 +483,14 @@ impl MessageDatabase {
                     transaction.execute(
                         "INSERT INTO message_interactions (
                             hash, discord_message_id, react_emoji_id, timestamp,
-                            react_user_id, is_add, is_super, is_like
-                        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                            react_user_id, is_super, is_like
+                        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                         rusqlite::params![
                             hash,
                             interaction.discord_message_id,
                             interaction.react_emoji_id,
                             interaction.timestamp,
                             interaction.react_user_id,
-                            interaction.is_add,
                             interaction.is_super,
                             interaction.is_like,
                         ],
@@ -506,34 +503,24 @@ impl MessageDatabase {
         }).await
     }
 
-    /// Returns every observed reaction event for a message in chronological order.
-    pub async fn interactions(&self, message_id: String) -> anyhow::Result<Vec<MessageInteractionRecord>> {
+    /// Removes a user's current reaction from a message.
+    pub async fn remove_interaction(
+        &self,
+        message_id: String,
+        emoji_id: String,
+        user_id: String,
+        is_super: bool,
+    ) -> anyhow::Result<u64> {
         self.with_connection(move |connection| {
-            let mut statement = connection.prepare(
-                "SELECT hash, discord_message_id, react_emoji_id, timestamp,
-                        react_user_id, is_add, is_super, is_like
-                 FROM message_interactions
+            let removed = connection.execute(
+                "DELETE FROM message_interactions
                  WHERE discord_message_id = ?1
-                 ORDER BY timestamp ASC, rowid ASC"
+                   AND react_emoji_id = ?2
+                   AND react_user_id = ?3
+                   AND is_super = ?4",
+                rusqlite::params![message_id, emoji_id, user_id, is_super],
             )?;
-            let rows = statement.query_map([&message_id], |row| {
-                Ok(MessageInteractionRecord {
-                    hash: row.get(0)?,
-                    discord_message_id: row.get(1)?,
-                    react_emoji_id: row.get(2)?,
-                    timestamp: row.get(3)?,
-                    react_user_id: row.get(4)?,
-                    is_add: row.get(5)?,
-                    is_super: row.get(6)?,
-                    is_like: row.get(7)?,
-                })
-            })?;
-
-            let mut interactions = Vec::new();
-            for interaction in rows {
-                interactions.push(interaction?);
-            }
-            Ok(interactions)
+            Ok(removed as u64)
         }).await
     }
 
@@ -583,7 +570,6 @@ fn interaction_hash(interaction: &MessageInteractionInput) -> String {
         bytes.extend_from_slice(&(part.len() as u64).to_be_bytes());
         bytes.extend_from_slice(part);
     }
-    bytes.push(u8::from(interaction.is_add));
     bytes.push(u8::from(interaction.is_super));
     bytes.push(u8::from(interaction.is_like));
     format!("{:032x}", xxhash_rust::xxh3::xxh3_128(&bytes))
