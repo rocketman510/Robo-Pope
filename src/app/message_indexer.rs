@@ -74,3 +74,103 @@ impl IndexBoundary {
         self.discontinuity
     }
 }
+
+/// Data needed to store a Discord message and its initial content revision.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageInput {
+    pub discord_message_id: String,
+    pub guild_id: Option<String>,
+    pub channel_id: String,
+    pub timestamp: String,
+    pub author_id: String,
+    pub author_nickname_at_time_of_send: Option<String>,
+    pub author_username_at_time_of_send: String,
+    pub reply_to_id: Option<String>,
+    pub bot: bool,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageMetadata {
+    pub discord_message_id: String,
+    pub guild_id: Option<String>,
+    pub channel_id: String,
+    pub timestamp: String,
+    pub author_id: String,
+    pub author_nickname_at_time_of_send: Option<String>,
+    pub author_username_at_time_of_send: String,
+    pub reply_to_id: Option<String>,
+    pub bot: bool,
+    pub deleted_at: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageRevision {
+    pub hash: String,
+    pub discord_message_id: String,
+    pub timestamp: String,
+    pub content: String,
+    pub original: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageInteractionInput {
+    pub discord_message_id: String,
+    pub react_emoji_id: String,
+    pub timestamp: String,
+    pub react_user_id: String,
+    pub is_add: bool,
+    pub is_super: bool,
+}
+
+/// SQLite-backed message history, separate from the framework routing Store.
+#[derive(Clone, Default)]
+pub struct MessageDatabase;
+
+impl MessageDatabase {
+    pub fn open(_path: impl AsRef<std::path::Path>) -> anyhow::Result<Self> { Ok(Self) }
+    pub fn in_memory() -> anyhow::Result<Self> { Ok(Self) }
+
+    /// Inserts missing messages and returns whether each message existed before
+    /// this batch began. The operation is intended to be atomic for race safety.
+    pub async fn ingest_batch(&self, _messages: Vec<MessageInput>) -> anyhow::Result<Vec<bool>> {
+        todo!("RED: implement atomic SQLite batch ingestion")
+    }
+
+    pub async fn contains_message(&self, _message_id: String) -> anyhow::Result<bool> {
+        todo!("RED: implement message existence query")
+    }
+
+    pub async fn metadata(&self, _message_id: String) -> anyhow::Result<Option<MessageMetadata>> {
+        todo!("RED: implement metadata query")
+    }
+
+    pub async fn append_revision(
+        &self,
+        _message_id: String,
+        _timestamp: String,
+        _content: String,
+    ) -> anyhow::Result<String> {
+        todo!("RED: implement append-only revision insertion")
+    }
+
+    pub async fn latest_revision(&self, _message_id: String) -> anyhow::Result<Option<MessageRevision>> {
+        todo!("RED: implement latest revision query")
+    }
+
+    pub async fn revision_count(&self, _message_id: String) -> anyhow::Result<u64> {
+        todo!("RED: implement revision count query")
+    }
+
+    pub async fn record_interaction(&self, _interaction: MessageInteractionInput) -> anyhow::Result<String> {
+        todo!("RED: implement interaction event insertion")
+    }
+
+    pub async fn interaction_count(&self, _message_id: String) -> anyhow::Result<u64> {
+        todo!("RED: implement interaction count query")
+    }
+
+    pub async fn mark_deleted(&self, _message_id: String, _timestamp: String) -> anyhow::Result<()> {
+        todo!("RED: implement deletion tombstone")
+    }
+}
