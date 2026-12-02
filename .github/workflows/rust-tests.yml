@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - rewrite/rust-red-tests
+      - feature/message-indexer
   pull_request:
     branches:
       - rewrite/rust-red-tests
