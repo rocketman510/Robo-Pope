@@ -28,18 +28,31 @@ fn a_channel_with_no_existing_messages_must_be_scanned_to_history_end() {
 }
 
 #[test]
-fn clean_boundary_stops_when_oldest_to_newest_is_indexed_then_unindexed() {
+fn a_clean_looking_boundary_requires_one_older_confirmation_batch() {
     // Discord returns newest first, so this is the reverse of:
     // indexed, indexed, indexed, not indexed, not indexed.
+    let mut boundary = IndexBoundary::default();
     assert_eq!(
-        observe(&[&[false, false, true, true, true]]),
+        boundary.observe_batch(&[false, false, true, true, true]),
+        BoundaryDecision::Continue,
+    );
+    assert_eq!(
+        boundary.observe_batch(&[true; 100]),
         BoundaryDecision::Stop,
     );
 }
 
 #[test]
-fn a_fully_indexed_batch_is_a_valid_boundary() {
-    assert_eq!(observe(&[&[true; 100]]), BoundaryDecision::Stop);
+fn a_fully_indexed_first_batch_still_requires_an_older_confirmation_batch() {
+    let mut boundary = IndexBoundary::default();
+    assert_eq!(
+        boundary.observe_batch(&[true; 100]),
+        BoundaryDecision::Continue,
+    );
+    assert_eq!(
+        boundary.observe_batch(&[true; 100]),
+        BoundaryDecision::Stop,
+    );
 }
 
 #[test]
@@ -104,7 +117,7 @@ fn after_a_discontinuity_a_mixed_batch_is_not_enough_to_stop() {
 }
 
 #[test]
-fn clean_boundary_can_be_completed_by_an_older_batch() {
+fn clean_boundary_can_be_completed_by_an_older_confirmation_batch() {
     let mut boundary = IndexBoundary::default();
 
     assert_eq!(
@@ -113,6 +126,10 @@ fn clean_boundary_can_be_completed_by_an_older_batch() {
     );
     assert_eq!(
         boundary.observe_batch(&[true, true, true]),
+        BoundaryDecision::Continue,
+    );
+    assert_eq!(
+        boundary.observe_batch(&[true; 100]),
         BoundaryDecision::Stop,
     );
 }
@@ -128,5 +145,25 @@ fn a_discontinuity_does_not_become_valid_just_because_a_new_page_was_fetched() {
     assert_eq!(
         boundary.observe_batch(&[false, true, false]),
         BoundaryDecision::Continue,
+    );
+}
+
+#[test]
+fn a_patchy_older_page_invalidates_a_previously_clean_looking_boundary() {
+    let mut boundary = IndexBoundary::default();
+
+    assert_eq!(
+        boundary.observe_batch(&[false, false, true, true]),
+        BoundaryDecision::Continue,
+    );
+    // This older page reveals a gap across the page boundary.
+    assert_eq!(
+        boundary.observe_batch(&[false, true, true]),
+        BoundaryDecision::Continue,
+    );
+    // The indexer can stop only after a later, wholly indexed older page.
+    assert_eq!(
+        boundary.observe_batch(&[true; 100]),
+        BoundaryDecision::Stop,
     );
 }
