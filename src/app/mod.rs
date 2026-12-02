@@ -3,6 +3,7 @@ pub mod context;
 pub mod database;
 pub mod error;
 pub mod handler;
+pub mod message_indexer;
 pub mod registry;
 pub mod router;
 pub mod store;
