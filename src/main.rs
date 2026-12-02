@@ -1,7 +1,7 @@
 // Runnable framework showcase and Discord Gateway startup.
 
 use std::sync::{
-    atomic::{AtomicU64, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc,
 };
 
@@ -10,14 +10,18 @@ use serde::{Deserialize, Serialize};
 use serenity::{
     all::{
         Context, CreateMessage, EventHandler, FullEvent, GatewayIntents, Http,
-        MessageFlags, Token,
+        Message, MessageFlags, Reaction, Timestamp, Token,
     },
     async_trait,
     Client,
 };
 
 use robo_pope::{
-    app::{store::{SqliteStore, Store}, App, Ctx, RenderCtx},
+    app::{
+        message_indexer::{message_to_input, MessageDatabase, MessageIndexer, MessageInteractionInput},
+        store::{SqliteStore, Store},
+        App, Ctx, RenderCtx,
+    },
     page::{
         Button, ButtonStyle, Container, Element, LinkButton, MediaGallery, Modal,
         Page, Section, SelectOption, Separator, StringSelect, TextInputStyle,
@@ -25,11 +29,12 @@ use robo_pope::{
     },
 };
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct DemoDatabase {
     button_clicks: Arc<AtomicU64>,
     selections: Arc<AtomicU64>,
     modal_submissions: Arc<AtomicU64>,
+    messages: MessageDatabase,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -183,11 +188,95 @@ fn register_demo_modal(app: &App<DemoDatabase>) -> anyhow::Result<()> {
 
 struct DemoHandler {
     app: App<DemoDatabase>,
+    indexing_started: Arc<AtomicBool>,
 }
 
 impl DemoHandler {
     fn new(app: App<DemoDatabase>) -> Self {
-        Self { app }
+        Self {
+            app,
+            indexing_started: Arc::new(AtomicBool::new(false)),
+        }
+    }
+
+    async fn store_new_message(&self, message: &Message) {
+        let input = message_to_input(message, message.guild_id);
+        if let Err(error) = self.app.db.messages.ingest_batch(vec![input]).await {
+            eprintln!("Message indexer: failed to store live message {}: {error:#}", message.id);
+        }
+    }
+
+    async fn store_message_update(
+        &self,
+        old_message: Option<&Message>,
+        new_message: &Message,
+    ) {
+        let message_id = new_message.id.to_string();
+
+        match self.app.db.messages.contains_message(message_id.clone()).await {
+            Ok(false) => {
+                if let Some(old_message) = old_message {
+                    let original = message_to_input(old_message, old_message.guild_id);
+                    if let Err(error) = self.app.db.messages.ingest_batch(vec![original]).await {
+                        eprintln!("Message indexer: failed to store pre-edit message {message_id}: {error:#}");
+                        return;
+                    }
+                } else {
+                    // No cached old copy exists, so Discord has not given us
+                    // enough information to reconstruct the original content.
+                    // Preserve the current state rather than dropping the message.
+                    let current = message_to_input(new_message, new_message.guild_id);
+                    if let Err(error) = self.app.db.messages.ingest_batch(vec![current]).await {
+                        eprintln!("Message indexer: failed to store updated message {message_id}: {error:#}");
+                    }
+                    return;
+                }
+            }
+            Ok(true) => {}
+            Err(error) => {
+                eprintln!("Message indexer: failed to check edited message {message_id}: {error:#}");
+                return;
+            }
+        }
+
+        let timestamp = new_message.edited_timestamp
+            .map(|timestamp| timestamp.to_string())
+            .unwrap_or_else(|| Timestamp::now().to_string());
+
+        if let Err(error) = self.app.db.messages
+            .append_revision(message_id.clone(), timestamp, new_message.content.clone())
+            .await
+        {
+            eprintln!("Message indexer: failed to preserve edit for message {message_id}: {error:#}");
+        }
+    }
+
+    async fn store_reaction(&self, reaction: &Reaction, is_add: bool) {
+        let Some(user_id) = reaction.user_id else {
+            return;
+        };
+
+        let emoji = reaction.emoji.as_data();
+        let is_like = reaction.emoji.unicode_eq("👍")
+            || reaction.emoji.unicode_eq("👍🏻")
+            || reaction.emoji.unicode_eq("👍🏼")
+            || reaction.emoji.unicode_eq("👍🏽")
+            || reaction.emoji.unicode_eq("👍🏾")
+            || reaction.emoji.unicode_eq("👍🏿");
+
+        let input = MessageInteractionInput {
+            discord_message_id: reaction.message_id.to_string(),
+            react_emoji_id: emoji,
+            timestamp: Timestamp::now().to_string(),
+            react_user_id: user_id.to_string(),
+            is_add,
+            is_super: reaction.burst,
+            is_like,
+        };
+
+        if let Err(error) = self.app.db.messages.record_interaction(input).await {
+            eprintln!("Message indexer: failed to store reaction for message {}: {error:#}", reaction.message_id);
+        }
     }
 }
 
@@ -198,9 +287,37 @@ impl EventHandler for DemoHandler {
             FullEvent::Ready { data_about_bot, .. } => {
                 println!("{} is connected.", data_about_bot.user.name);
                 println!("Send !test in a channel I can read.");
+
+                if self.indexing_started.compare_exchange(
+                    false, true, Ordering::AcqRel, Ordering::Acquire,
+                ).is_ok() {
+                    let database = self.app.db.messages.clone();
+                    let http = ctx.http.clone();
+                    let guild_ids: Vec<_> = data_about_bot.guilds.iter()
+                        .map(|guild| guild.id)
+                        .collect();
+
+                    tokio::spawn(async move {
+                        println!("Message indexer: starting historical indexing.");
+                        let report = MessageIndexer::new(database)
+                            .index_guilds(http.as_ref(), &guild_ids)
+                            .await;
+                        println!(
+                            "Message indexer: finished. {} channels scanned, {} messages inserted, {} channel errors, {} guild errors.",
+                            report.channels_scanned,
+                            report.messages_inserted,
+                            report.channel_errors,
+                            report.guild_errors,
+                        );
+                    });
+                }
             }
 
             FullEvent::Message { new_message, .. } => {
+                // Persist every message, including bot messages. The demo command
+                // is intentionally handled only after the indexer sees the event.
+                self.store_new_message(new_message).await;
+
                 if new_message.author.bot() || new_message.content.trim() != "!test" {
                     return;
                 }
@@ -242,6 +359,41 @@ impl EventHandler for DemoHandler {
                 }
             }
 
+            FullEvent::MessageUpdate { old_if_available, event } => {
+                self.store_message_update(old_if_available.as_ref(), &event.message).await;
+            }
+
+            FullEvent::MessageDelete { deleted_message_id, .. } => {
+                let timestamp = Timestamp::now().to_string();
+                if let Err(error) = self.app.db.messages
+                    .mark_deleted(deleted_message_id.to_string(), timestamp)
+                    .await
+                {
+                    // Deletions of messages not yet discovered by the indexer
+                    // are expected and do not stop indexing.
+                    eprintln!("Message indexer: could not mark deleted message {deleted_message_id}: {error:#}");
+                }
+            }
+
+            FullEvent::MessageDeleteBulk { multiple_deleted_messages_ids, .. } => {
+                for message_id in multiple_deleted_messages_ids {
+                    if let Err(error) = self.app.db.messages
+                        .mark_deleted(message_id.to_string(), Timestamp::now().to_string())
+                        .await
+                    {
+                        eprintln!("Message indexer: could not mark deleted message {message_id}: {error:#}");
+                    }
+                }
+            }
+
+            FullEvent::ReactionAdd { add_reaction, .. } => {
+                self.store_reaction(add_reaction, true).await;
+            }
+
+            FullEvent::ReactionRemove { removed_reaction, .. } => {
+                self.store_reaction(removed_reaction, false).await;
+            }
+
             FullEvent::InteractionCreate { interaction, .. } => {
                 if let Err(error) = self.app.dispatch_interaction(interaction.clone()).await {
                     eprintln!("Failed to dispatch demo interaction: {error:#}");
@@ -266,7 +418,13 @@ async fn main() -> anyhow::Result<()> {
     // Store is separate and persists the four-field interaction records.
     std::fs::create_dir_all(".robo-pope")
         .context("Failed to create the framework data directory")?;
-    let database = DemoDatabase::default();
+    let database = DemoDatabase {
+        button_clicks: Arc::new(AtomicU64::new(0)),
+        selections: Arc::new(AtomicU64::new(0)),
+        modal_submissions: Arc::new(AtomicU64::new(0)),
+        messages: MessageDatabase::open(".robo-pope/messages.sqlite")
+            .context("Failed to open the message index database")?,
+    };
     let store: Arc<dyn Store> =
         Arc::new(SqliteStore::open(".robo-pope/routing.sqlite").await?);
     let app = App::new(http, database, store);
@@ -276,6 +434,7 @@ async fn main() -> anyhow::Result<()> {
 
     let intents = GatewayIntents::GUILDS
         | GatewayIntents::GUILD_MESSAGES
+        | GatewayIntents::GUILD_MESSAGE_REACTIONS
         | GatewayIntents::MESSAGE_CONTENT;
 
     let mut client = Client::builder(token, intents)
