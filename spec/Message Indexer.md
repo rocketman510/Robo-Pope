@@ -133,7 +133,7 @@ Coverage includes:
 - Idempotent message ingestion.
 - Append-only revision history and latest-revision selection.
 - Same-timestamp revision identities.
-- Reaction add/remove, like, and super-reaction fields.
+- Current reaction associations, removal, message timestamps, like, and super-reaction fields.
 - Deletion tombstones preserving content history.
 - Concurrent historical/live writes.
 - SQLite persistence after close and reopen.

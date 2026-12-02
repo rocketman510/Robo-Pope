@@ -98,21 +98,18 @@ async fn user_supplied_message_text_is_stored_as_data_not_executed_as_sql() {
 }
 
 #[tokio::test]
-async fn reaction_add_remove_and_super_reaction_are_preserved_as_events() {
+async fn reaction_add_is_idempotent_and_removal_deletes_current_reaction_state() {
     let db = MessageDatabase::in_memory().unwrap();
     db.ingest_batch(vec![message("500", "hello")]).await.unwrap();
 
     let add = MessageInteractionInput {
         discord_message_id: "500".into(),
         react_emoji_id: "custom:123".into(),
-        timestamp: "2026-12-02T12:04:00.000Z".into(),
+        timestamp: "2026-12-02T12:00:00.000Z".into(),
         react_user_id: "user-1".into(),
         is_super: true,
         is_like: true,
     };
-    let mut remove = add.clone();
-    remove.timestamp = "2026-12-02T12:05:00.000Z".into();
-
     db.record_interaction(add.clone()).await.unwrap();
     db.record_interaction(add).await.unwrap();
     assert_eq!(db.interaction_count("500".into()).await.unwrap(), 1);
@@ -181,14 +178,14 @@ async fn repeating_the_same_edit_event_is_idempotent() {
 }
 
 #[tokio::test]
-async fn interaction_query_exposes_add_remove_like_and_super_flags() {
+async fn interaction_query_exposes_message_timestamp_like_and_super_flags() {
     let db = MessageDatabase::in_memory().unwrap();
     db.ingest_batch(vec![message("702", "hello")]).await.unwrap();
 
     let event = MessageInteractionInput {
         discord_message_id: "702".into(),
         react_emoji_id: "thumbsup".into(),
-        timestamp: "2026-12-02T12:11:00.000Z".into(),
+        timestamp: "2026-12-02T12:00:00.000Z".into(),
         react_user_id: "user-1".into(),
         is_super: true,
         is_like: true,
