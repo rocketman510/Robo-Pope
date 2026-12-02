@@ -398,7 +398,7 @@ impl EventHandler for DemoHandler {
                 }
             }
 
-            FullEvent::MessageUpdate { old_if_available, event } => {
+            FullEvent::MessageUpdate { old_if_available, event, .. } => {
                 self.store_message_update(old_if_available.as_ref(), &event.message).await;
             }
 
@@ -425,11 +425,11 @@ impl EventHandler for DemoHandler {
                 }
             }
 
-            FullEvent::ReactionAdd { old_message_if_available, add_reaction } => {
+            FullEvent::ReactionAdd { old_message_if_available, add_reaction, .. } => {
                 self.store_reaction(ctx, add_reaction, old_message_if_available.as_ref(), true).await;
             }
 
-            FullEvent::ReactionRemove { old_message_if_available, removed_reaction } => {
+            FullEvent::ReactionRemove { old_message_if_available, removed_reaction, .. } => {
                 self.store_reaction(ctx, removed_reaction, old_message_if_available.as_ref(), false).await;
             }
 

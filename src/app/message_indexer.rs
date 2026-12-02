@@ -847,8 +847,12 @@ async fn archived_public_threads(
             break;
         }
 
-        before = page.threads.last()
+        let next_before = page.threads.last()
             .and_then(|thread| thread.thread_metadata.archive_timestamp);
+        if before.is_some() && next_before == before {
+            anyhow::bail!("Discord repeated archived-thread pagination cursor for channel {parent_id}");
+        }
+        before = next_before;
         let has_more = page.has_more;
         result.extend(page.threads);
 
@@ -873,8 +877,12 @@ async fn archived_private_threads(
             break;
         }
 
-        before = page.threads.last()
+        let next_before = page.threads.last()
             .and_then(|thread| thread.thread_metadata.archive_timestamp);
+        if before.is_some() && next_before == before {
+            anyhow::bail!("Discord repeated archived-thread pagination cursor for channel {parent_id}");
+        }
+        before = next_before;
         let has_more = page.has_more;
         result.extend(page.threads);
 
@@ -899,8 +907,12 @@ async fn joined_archived_private_threads(
             break;
         }
 
-        before = page.threads.last()
+        let next_before = page.threads.last()
             .map(|thread| serenity::all::ChannelId::new(thread.id.get()));
+        if before.is_some() && next_before == before {
+            anyhow::bail!("Discord repeated joined-private-thread pagination cursor for channel {parent_id}");
+        }
+        before = next_before;
         let has_more = page.has_more;
         result.extend(page.threads);
 

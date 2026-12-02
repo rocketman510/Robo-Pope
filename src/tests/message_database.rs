@@ -298,3 +298,37 @@ async fn file_database_preserves_messages_after_reopening() {
     let _ = std::fs::remove_file(path.with_extension("sqlite-wal"));
     let _ = std::fs::remove_file(path.with_extension("sqlite-shm"));
 }
+
+#[tokio::test]
+async fn same_timestamp_different_edits_retain_insertion_order_as_latest() {
+    let db = MessageDatabase::in_memory().unwrap();
+    db.ingest_batch(vec![message("712", "original")]).await.unwrap();
+    let timestamp = "2026-12-02T12:13:00.000Z".to_owned();
+
+    db.append_revision("712".into(), timestamp.clone(), "first".into()).await.unwrap();
+    db.append_revision("712".into(), timestamp, "second".into()).await.unwrap();
+
+    let latest = db.latest_revision("712".into()).await.unwrap().unwrap();
+    assert_eq!(latest.content, "second");
+    assert_eq!(db.revisions("712".into()).await.unwrap().last().unwrap().content, "second");
+}
+
+#[tokio::test]
+async fn identical_reaction_event_is_idempotent() {
+    let db = MessageDatabase::in_memory().unwrap();
+    db.ingest_batch(vec![message("713", "hello")]).await.unwrap();
+    let event = MessageInteractionInput {
+        discord_message_id: "713".into(),
+        react_emoji_id: "thumbsup".into(),
+        timestamp: "2026-12-02T12:14:00.000Z".into(),
+        react_user_id: "user-1".into(),
+        is_add: true,
+        is_super: false,
+        is_like: true,
+    };
+
+    let first = db.record_interaction(event.clone()).await.unwrap();
+    let second = db.record_interaction(event).await.unwrap();
+    assert_eq!(first, second);
+    assert_eq!(db.interaction_count("713".into()).await.unwrap(), 1);
+}
