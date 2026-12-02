@@ -332,7 +332,7 @@ async fn identical_reaction_event_is_idempotent() {
     let event = MessageInteractionInput {
         discord_message_id: "713".into(),
         react_emoji_id: "thumbsup".into(),
-        timestamp: "2026-12-02T12:14:00.000Z".into(),
+        timestamp: "2026-12-02T12:00:00.000Z".into(),
         react_user_id: "user-1".into(),
         is_super: false,
         is_like: true,
