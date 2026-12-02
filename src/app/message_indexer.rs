@@ -141,6 +141,18 @@ pub struct MessageInteractionInput {
     pub is_like: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageInteractionRecord {
+    pub hash: String,
+    pub discord_message_id: String,
+    pub react_emoji_id: String,
+    pub timestamp: String,
+    pub react_user_id: String,
+    pub is_add: bool,
+    pub is_super: bool,
+    pub is_like: bool,
+}
+
 /// SQLite-backed message history, separate from the framework routing Store.
 #[derive(Clone)]
 pub struct MessageDatabase {
@@ -352,6 +364,23 @@ impl MessageDatabase {
             )?;
             anyhow::ensure!(exists, "Cannot append a revision for an unknown message");
 
+            let latest: Option<(String, String, String)> = transaction.query_row(
+                "SELECT hash, timestamp, content
+                 FROM message_registry
+                 WHERE discord_message_id = ?1
+                 ORDER BY timestamp DESC, rowid DESC
+                 LIMIT 1",
+                [&message_id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            ).optional()?;
+
+            if let Some((hash, current_timestamp, current_content)) = latest {
+                if current_timestamp == timestamp && current_content == content {
+                    transaction.commit()?;
+                    return Ok(hash);
+                }
+            }
+
             let hash = revision_hash(&message_id, &timestamp, &content, false);
             insert_revision(&transaction, &hash, &message_id, &timestamp, &content, false)?;
             transaction.commit()?;
@@ -366,7 +395,7 @@ impl MessageDatabase {
                 "SELECT hash, discord_message_id, timestamp, content, original
                  FROM message_registry
                  WHERE discord_message_id = ?1
-                 ORDER BY timestamp DESC, hash DESC
+                 ORDER BY timestamp DESC, rowid DESC
                  LIMIT 1",
                 [&message_id],
                 |row| Ok(MessageRevision {
@@ -377,6 +406,33 @@ impl MessageDatabase {
                     original: row.get(4)?,
                 }),
             ).optional().map_err(Into::into)
+        }).await
+    }
+
+    /// Returns every recorded revision for a message in chronological order.
+    pub async fn revisions(&self, message_id: String) -> anyhow::Result<Vec<MessageRevision>> {
+        self.with_connection(move |connection| {
+            let mut statement = connection.prepare(
+                "SELECT hash, discord_message_id, timestamp, content, original
+                 FROM message_registry
+                 WHERE discord_message_id = ?1
+                 ORDER BY timestamp ASC, rowid ASC"
+            )?;
+            let rows = statement.query_map([&message_id], |row| {
+                Ok(MessageRevision {
+                    hash: row.get(0)?,
+                    discord_message_id: row.get(1)?,
+                    timestamp: row.get(2)?,
+                    content: row.get(3)?,
+                    original: row.get(4)?,
+                })
+            })?;
+
+            let mut revisions = Vec::new();
+            for revision in rows {
+                revisions.push(revision?);
+            }
+            Ok(revisions)
         }).await
     }
 
@@ -443,6 +499,37 @@ impl MessageDatabase {
 
             transaction.commit()?;
             Ok(hash)
+        }).await
+    }
+
+    /// Returns every observed reaction event for a message in chronological order.
+    pub async fn interactions(&self, message_id: String) -> anyhow::Result<Vec<MessageInteractionRecord>> {
+        self.with_connection(move |connection| {
+            let mut statement = connection.prepare(
+                "SELECT hash, discord_message_id, react_emoji_id, timestamp,
+                        react_user_id, is_add, is_super, is_like
+                 FROM message_interactions
+                 WHERE discord_message_id = ?1
+                 ORDER BY timestamp ASC, rowid ASC"
+            )?;
+            let rows = statement.query_map([&message_id], |row| {
+                Ok(MessageInteractionRecord {
+                    hash: row.get(0)?,
+                    discord_message_id: row.get(1)?,
+                    react_emoji_id: row.get(2)?,
+                    timestamp: row.get(3)?,
+                    react_user_id: row.get(4)?,
+                    is_add: row.get(5)?,
+                    is_super: row.get(6)?,
+                    is_like: row.get(7)?,
+                })
+            })?;
+
+            let mut interactions = Vec::new();
+            for interaction in rows {
+                interactions.push(interaction?);
+            }
+            Ok(interactions)
         }).await
     }
 
