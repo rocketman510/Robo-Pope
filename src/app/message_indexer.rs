@@ -687,7 +687,7 @@ impl MessageIndexer {
 
             let mut inputs = Vec::with_capacity(messages.len());
             for message in &messages {
-                inputs.push(message_to_input(message, guild_id));
+                inputs.push(message_to_input(message, Some(guild_id)));
             }
 
             let already_indexed = self.database.ingest_batch(inputs).await?;
@@ -716,9 +716,9 @@ impl MessageIndexer {
     }
 }
 
-fn message_to_input(
+pub fn message_to_input(
     message: &serenity::all::Message,
-    guild_id: serenity::all::GuildId,
+    guild_id: Option<serenity::all::GuildId>,
 ) -> MessageInput {
     let nickname = message.member.as_ref()
         .and_then(|member| member.nick.as_ref())
@@ -726,7 +726,7 @@ fn message_to_input(
 
     MessageInput {
         discord_message_id: message.id.to_string(),
-        guild_id: Some(message.guild_id.unwrap_or(guild_id).to_string()),
+        guild_id: message.guild_id.or(guild_id).map(|id| id.to_string()),
         channel_id: message.channel_id.to_string(),
         timestamp: message.timestamp.to_string(),
         author_id: message.author.id.to_string(),
