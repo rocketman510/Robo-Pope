@@ -24,6 +24,7 @@ pub enum BoundaryDecision {
 pub struct IndexBoundary {
     seen_indexed: bool,
     discontinuity: bool,
+    needs_confirmation: bool,
 }
 
 impl IndexBoundary {
@@ -37,8 +38,22 @@ impl IndexBoundary {
             return BoundaryDecision::Continue;
         }
 
-        // Once a gap has been observed, a subsequent *entire* older batch
-        // already present in the database is the confirmation boundary.
+        // A clean-looking transition is only a candidate until one more
+        // older page confirms that the indexed run continues across the page
+        // boundary. Without this look-ahead, a gap beginning on the next page
+        // would be invisible.
+        if self.needs_confirmation {
+            if newest_first.iter().all(|indexed| *indexed) {
+                return BoundaryDecision::Stop;
+            }
+
+            self.discontinuity = true;
+            self.needs_confirmation = false;
+            return BoundaryDecision::Continue;
+        }
+
+        // After a discontinuity, only a complete older page of indexed
+        // messages can re-establish a safe boundary.
         if self.discontinuity {
             return if newest_first.iter().all(|indexed| *indexed) {
                 BoundaryDecision::Stop
@@ -62,8 +77,10 @@ impl IndexBoundary {
             BoundaryDecision::Continue
         } else if self.seen_indexed {
             // The sequence so far is unindexed-newer followed by
-            // indexed-older, which is the valid boundary in API order.
-            BoundaryDecision::Stop
+            // indexed-older. Hold this candidate until another older page
+            // verifies continuity.
+            self.needs_confirmation = true;
+            BoundaryDecision::Continue
         } else {
             BoundaryDecision::Continue
         }
@@ -213,7 +230,7 @@ impl MessageDatabase {
     /// with the inserts and serializes it against live Gateway ingestion.
     pub async fn ingest_batch(&self, messages: Vec<MessageInput>) -> anyhow::Result<Vec<bool>> {
         self.with_connection(move |connection| {
-            use rusqlite::{OptionalExtension, TransactionBehavior};
+            use rusqlite::TransactionBehavior;
 
             let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let mut already_indexed = Vec::with_capacity(messages.len());
@@ -273,7 +290,6 @@ impl MessageDatabase {
             }
 
             transaction.commit()?;
-            let _ = OptionalExtension::optional::<Option<String>>;
             Ok(already_indexed)
         }).await
     }
