@@ -107,18 +107,20 @@ async fn reaction_add_remove_and_super_reaction_are_preserved_as_events() {
         react_emoji_id: "custom:123".into(),
         timestamp: "2026-12-02T12:04:00.000Z".into(),
         react_user_id: "user-1".into(),
-        is_add: true,
         is_super: true,
         is_like: true,
     };
     let mut remove = add.clone();
     remove.timestamp = "2026-12-02T12:05:00.000Z".into();
-    remove.is_add = false;
 
+    db.record_interaction(add.clone()).await.unwrap();
     db.record_interaction(add).await.unwrap();
-    db.record_interaction(remove).await.unwrap();
+    assert_eq!(db.interaction_count("500".into()).await.unwrap(), 1);
 
-    assert_eq!(db.interaction_count("500".into()).await.unwrap(), 2);
+    db.remove_interaction(
+        "500".into(), "custom:123".into(), "user-1".into(), true,
+    ).await.unwrap();
+    assert_eq!(db.interaction_count("500".into()).await.unwrap(), 0);
 }
 
 #[tokio::test]
@@ -188,7 +190,6 @@ async fn interaction_query_exposes_add_remove_like_and_super_flags() {
         react_emoji_id: "thumbsup".into(),
         timestamp: "2026-12-02T12:11:00.000Z".into(),
         react_user_id: "user-1".into(),
-        is_add: true,
         is_super: true,
         is_like: true,
     };
@@ -196,7 +197,7 @@ async fn interaction_query_exposes_add_remove_like_and_super_flags() {
 
     let events = db.interactions("702".into()).await.unwrap();
     assert_eq!(events.len(), 1);
-    assert!(events[0].is_add);
+    assert_eq!(events[0].timestamp, "2026-12-02T12:00:00.000Z");
     assert!(events[0].is_super);
     assert!(events[0].is_like);
 }
@@ -322,7 +323,6 @@ async fn identical_reaction_event_is_idempotent() {
         react_emoji_id: "thumbsup".into(),
         timestamp: "2026-12-02T12:14:00.000Z".into(),
         react_user_id: "user-1".into(),
-        is_add: true,
         is_super: false,
         is_like: true,
     };

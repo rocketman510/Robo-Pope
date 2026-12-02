@@ -52,22 +52,21 @@ A repeated delivery of the same latest edit with the same timestamp and content 
 
 ### `message_interactions`
 
-An append-only record of observed per-user reaction events.
+A current-state record of per-user reactions on messages.
 
 Fields:
 
 - `hash`: XXH3-128 fingerprint and primary key.
 - `discord_message_id`: message receiving the reaction.
 - `react_emoji_id`: stable emoji representation.
-- `timestamp`: time at which the bot observed the Gateway event.
-- `react_user_id`: user who added or removed the reaction.
-- `is_add`: true for a reaction add, false for a removal.
+- `timestamp`: original message creation timestamp.
+- `react_user_id`: user who currently has the reaction on the message.
 - `is_super`: whether Discord marked the reaction as a burst/super reaction.
 - `is_like`: whether the reaction was a thumbs-up.
 
-A removal is a separate event; it does not delete the earlier add event.
+A reaction add inserts or refreshes the association. A reaction removal deletes that association. This table is current state, not a historical reaction-event log.
 
-Discord does not provide the original timestamp of an individual historical reaction. Historical reaction counts and users are not a substitute for per-user timestamps. Only interactions observed while the bot is running can be timestamped accurately.
+Discord does not provide the original timestamp of an individual historical reaction. Historical reaction counts and users are not a substitute for per-user timestamps. The timestamp stored with a reaction is therefore the message timestamp, as requested, and must not be interpreted as the time the reaction was added.
 
 ## Historical indexing algorithm
 

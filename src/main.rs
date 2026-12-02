@@ -262,9 +262,8 @@ impl DemoHandler {
             return;
         };
 
-        // message_interactions intentionally references message_metadata.
-        // A reaction event can race message ingestion or refer to a message
-        // that was not previously observed, so hydrate the parent first.
+        // Interactions reference message metadata. Hydrate the parent when a
+        // reaction arrives before the message has been indexed.
         let message_id = reaction.message_id.to_string();
         match self.app.db.messages.contains_message(message_id.clone()).await {
             Ok(true) => {}
@@ -295,6 +294,18 @@ impl DemoHandler {
             }
         }
 
+        let metadata = match self.app.db.messages.metadata(message_id.clone()).await {
+            Ok(Some(metadata)) => metadata,
+            Ok(None) => {
+                eprintln!("Message indexer: parent metadata disappeared for reaction to {}", reaction.message_id);
+                return;
+            }
+            Err(error) => {
+                eprintln!("Message indexer: failed reading parent metadata for reaction {}: {error:#}", reaction.message_id);
+                return;
+            }
+        };
+
         let emoji = reaction.emoji.as_data();
         let is_like = reaction.emoji.unicode_eq("👍")
             || reaction.emoji.unicode_eq("👍🏻")
@@ -303,18 +314,26 @@ impl DemoHandler {
             || reaction.emoji.unicode_eq("👍🏾")
             || reaction.emoji.unicode_eq("👍🏿");
 
-        let input = MessageInteractionInput {
-            discord_message_id: reaction.message_id.to_string(),
-            react_emoji_id: emoji,
-            timestamp: Timestamp::now().to_string(),
-            react_user_id: user_id.to_string(),
-            is_add,
-            is_super: reaction.burst,
-            is_like,
+        let result = if is_add {
+            self.app.db.messages.record_interaction(MessageInteractionInput {
+                discord_message_id: message_id,
+                react_emoji_id: emoji,
+                timestamp: metadata.timestamp,
+                react_user_id: user_id.to_string(),
+                is_super: reaction.burst,
+                is_like,
+            }).await.map(|_| ())
+        } else {
+            self.app.db.messages.remove_interaction(
+                message_id,
+                emoji,
+                user_id.to_string(),
+                reaction.burst,
+            ).await.map(|_| ())
         };
 
-        if let Err(error) = self.app.db.messages.record_interaction(input).await {
-            eprintln!("Message indexer: failed to store reaction for message {}: {error:#}", reaction.message_id);
+        if let Err(error) = result {
+            eprintln!("Message indexer: failed to update reaction for message {}: {error:#}", reaction.message_id);
         }
     }
 }
