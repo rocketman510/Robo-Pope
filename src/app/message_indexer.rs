@@ -124,53 +124,394 @@ pub struct MessageInteractionInput {
 }
 
 /// SQLite-backed message history, separate from the framework routing Store.
-#[derive(Clone, Default)]
-pub struct MessageDatabase;
+#[derive(Clone)]
+pub struct MessageDatabase {
+    connection: std::sync::Arc<std::sync::Mutex<rusqlite::Connection>>,
+}
 
 impl MessageDatabase {
-    pub fn open(_path: impl AsRef<std::path::Path>) -> anyhow::Result<Self> { Ok(Self) }
-    pub fn in_memory() -> anyhow::Result<Self> { Ok(Self) }
-
-    /// Inserts missing messages and returns whether each message existed before
-    /// this batch began. The operation is intended to be atomic for race safety.
-    pub async fn ingest_batch(&self, _messages: Vec<MessageInput>) -> anyhow::Result<Vec<bool>> {
-        todo!("RED: implement atomic SQLite batch ingestion")
+    /// Opens or creates the message database and applies its schema.
+    pub fn open(path: impl AsRef<std::path::Path>) -> anyhow::Result<Self> {
+        let connection = rusqlite::Connection::open(path)?;
+        Self::from_connection(connection)
     }
 
-    pub async fn contains_message(&self, _message_id: String) -> anyhow::Result<bool> {
-        todo!("RED: implement message existence query")
+    /// Creates an isolated in-memory database, primarily for tests.
+    pub fn in_memory() -> anyhow::Result<Self> {
+        Self::from_connection(rusqlite::Connection::open_in_memory()?)
     }
 
-    pub async fn metadata(&self, _message_id: String) -> anyhow::Result<Option<MessageMetadata>> {
-        todo!("RED: implement metadata query")
+    fn from_connection(connection: rusqlite::Connection) -> anyhow::Result<Self> {
+        connection.execute_batch(
+            "PRAGMA foreign_keys = ON;
+             PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = FULL;
+             CREATE TABLE IF NOT EXISTS message_metadata (
+                 discord_message_id TEXT PRIMARY KEY NOT NULL,
+                 guild_id TEXT,
+                 channel_id TEXT NOT NULL,
+                 timestamp TEXT NOT NULL,
+                 author_id TEXT NOT NULL,
+                 author_nickname_at_time_of_send TEXT,
+                 author_username_at_time_of_send TEXT NOT NULL,
+                 reply_to_id TEXT,
+                 bot INTEGER NOT NULL CHECK (bot IN (0, 1)),
+                 deleted_at TEXT
+             );
+             CREATE INDEX IF NOT EXISTS message_metadata_channel_timestamp
+                 ON message_metadata (channel_id, timestamp);
+             CREATE INDEX IF NOT EXISTS message_metadata_guild
+                 ON message_metadata (guild_id);
+             CREATE TABLE IF NOT EXISTS message_registry (
+                 hash TEXT PRIMARY KEY NOT NULL,
+                 discord_message_id TEXT NOT NULL
+                     REFERENCES message_metadata(discord_message_id) ON DELETE RESTRICT,
+                 timestamp TEXT NOT NULL,
+                 content TEXT NOT NULL,
+                 original INTEGER NOT NULL CHECK (original IN (0, 1))
+             );
+             CREATE INDEX IF NOT EXISTS message_registry_message_timestamp
+                 ON message_registry (discord_message_id, timestamp DESC);
+             CREATE TABLE IF NOT EXISTS message_interactions (
+                 hash TEXT PRIMARY KEY NOT NULL,
+                 discord_message_id TEXT NOT NULL
+                     REFERENCES message_metadata(discord_message_id) ON DELETE RESTRICT,
+                 react_emoji_id TEXT NOT NULL,
+                 timestamp TEXT NOT NULL,
+                 react_user_id TEXT NOT NULL,
+                 is_add INTEGER NOT NULL CHECK (is_add IN (0, 1)),
+                 is_super INTEGER NOT NULL CHECK (is_super IN (0, 1))
+             );
+             CREATE INDEX IF NOT EXISTS message_interactions_message_timestamp
+                 ON message_interactions (discord_message_id, timestamp DESC);"
+        )?;
+
+        Ok(Self {
+            connection: std::sync::Arc::new(std::sync::Mutex::new(connection)),
+        })
     }
 
+    async fn with_connection<T, F>(&self, operation: F) -> anyhow::Result<T>
+    where
+        T: Send + 'static,
+        F: FnOnce(&mut rusqlite::Connection) -> anyhow::Result<T> + Send + 'static,
+    {
+        let connection = self.connection.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut connection = connection
+                .lock()
+                .map_err(|_| anyhow::anyhow!("Message database lock was poisoned"))?;
+            operation(&mut connection)
+        })
+        .await?
+    }
+
+    /// Inserts missing messages in one SQLite transaction.
+    ///
+    /// The returned flags describe whether each ID existed before the
+    /// transaction began. This makes the batch's boundary observation atomic
+    /// with the inserts and serializes it against live Gateway ingestion.
+    pub async fn ingest_batch(&self, messages: Vec<MessageInput>) -> anyhow::Result<Vec<bool>> {
+        self.with_connection(move |connection| {
+            use rusqlite::{OptionalExtension, TransactionBehavior};
+
+            let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let mut already_indexed = Vec::with_capacity(messages.len());
+
+            // Read every pre-ingestion state before inserting any row. This
+            // also gives duplicate IDs in one malformed batch consistent flags.
+            for message in &messages {
+                let exists: bool = transaction.query_row(
+                    "SELECT EXISTS(
+                        SELECT 1 FROM message_metadata WHERE discord_message_id = ?1
+                    )",
+                    [&message.discord_message_id],
+                    |row| row.get(0),
+                )?;
+                already_indexed.push(exists);
+            }
+
+            let mut inserted = std::collections::HashSet::new();
+            for (index, message) in messages.iter().enumerate() {
+                if already_indexed[index] || !inserted.insert(message.discord_message_id.as_str()) {
+                    continue;
+                }
+
+                transaction.execute(
+                    "INSERT INTO message_metadata (
+                        discord_message_id, guild_id, channel_id, timestamp, author_id,
+                        author_nickname_at_time_of_send, author_username_at_time_of_send,
+                        reply_to_id, bot
+                    ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                    rusqlite::params![
+                        message.discord_message_id,
+                        message.guild_id,
+                        message.channel_id,
+                        message.timestamp,
+                        message.author_id,
+                        message.author_nickname_at_time_of_send,
+                        message.author_username_at_time_of_send,
+                        message.reply_to_id,
+                        message.bot,
+                    ],
+                )?;
+
+                let revision_hash = revision_hash(
+                    &message.discord_message_id,
+                    &message.timestamp,
+                    &message.content,
+                    true,
+                );
+                insert_revision(
+                    &transaction,
+                    &revision_hash,
+                    &message.discord_message_id,
+                    &message.timestamp,
+                    &message.content,
+                    true,
+                )?;
+            }
+
+            transaction.commit()?;
+            let _ = OptionalExtension::optional::<Option<String>>;
+            Ok(already_indexed)
+        }).await
+    }
+
+    pub async fn contains_message(&self, message_id: String) -> anyhow::Result<bool> {
+        self.with_connection(move |connection| {
+            let exists = connection.query_row(
+                "SELECT EXISTS(
+                    SELECT 1 FROM message_metadata WHERE discord_message_id = ?1
+                )",
+                [&message_id],
+                |row| row.get(0),
+            )?;
+            Ok(exists)
+        }).await
+    }
+
+    pub async fn metadata(&self, message_id: String) -> anyhow::Result<Option<MessageMetadata>> {
+        self.with_connection(move |connection| {
+            use rusqlite::OptionalExtension;
+            connection.query_row(
+                "SELECT discord_message_id, guild_id, channel_id, timestamp, author_id,
+                        author_nickname_at_time_of_send, author_username_at_time_of_send,
+                        reply_to_id, bot, deleted_at
+                 FROM message_metadata WHERE discord_message_id = ?1",
+                [&message_id],
+                |row| Ok(MessageMetadata {
+                    discord_message_id: row.get(0)?,
+                    guild_id: row.get(1)?,
+                    channel_id: row.get(2)?,
+                    timestamp: row.get(3)?,
+                    author_id: row.get(4)?,
+                    author_nickname_at_time_of_send: row.get(5)?,
+                    author_username_at_time_of_send: row.get(6)?,
+                    reply_to_id: row.get(7)?,
+                    bot: row.get(8)?,
+                    deleted_at: row.get(9)?,
+                }),
+            ).optional().map_err(Into::into)
+        }).await
+    }
+
+    /// Appends an edit revision. Existing revisions are never overwritten.
     pub async fn append_revision(
         &self,
-        _message_id: String,
-        _timestamp: String,
-        _content: String,
+        message_id: String,
+        timestamp: String,
+        content: String,
     ) -> anyhow::Result<String> {
-        todo!("RED: implement append-only revision insertion")
+        self.with_connection(move |connection| {
+            let transaction = connection.transaction()?;
+            let exists: bool = transaction.query_row(
+                "SELECT EXISTS(
+                    SELECT 1 FROM message_metadata WHERE discord_message_id = ?1
+                )",
+                [&message_id],
+                |row| row.get(0),
+            )?;
+            anyhow::ensure!(exists, "Cannot append a revision for an unknown message");
+
+            let hash = revision_hash(&message_id, &timestamp, &content, false);
+            insert_revision(&transaction, &hash, &message_id, &timestamp, &content, false)?;
+            transaction.commit()?;
+            Ok(hash)
+        }).await
     }
 
-    pub async fn latest_revision(&self, _message_id: String) -> anyhow::Result<Option<MessageRevision>> {
-        todo!("RED: implement latest revision query")
+    pub async fn latest_revision(&self, message_id: String) -> anyhow::Result<Option<MessageRevision>> {
+        self.with_connection(move |connection| {
+            use rusqlite::OptionalExtension;
+            connection.query_row(
+                "SELECT hash, discord_message_id, timestamp, content, original
+                 FROM message_registry
+                 WHERE discord_message_id = ?1
+                 ORDER BY timestamp DESC, hash DESC
+                 LIMIT 1",
+                [&message_id],
+                |row| Ok(MessageRevision {
+                    hash: row.get(0)?,
+                    discord_message_id: row.get(1)?,
+                    timestamp: row.get(2)?,
+                    content: row.get(3)?,
+                    original: row.get(4)?,
+                }),
+            ).optional().map_err(Into::into)
+        }).await
     }
 
-    pub async fn revision_count(&self, _message_id: String) -> anyhow::Result<u64> {
-        todo!("RED: implement revision count query")
+    pub async fn revision_count(&self, message_id: String) -> anyhow::Result<u64> {
+        self.with_connection(move |connection| {
+            let count: i64 = connection.query_row(
+                "SELECT COUNT(*) FROM message_registry WHERE discord_message_id = ?1",
+                [&message_id],
+                |row| row.get(0),
+            )?;
+            u64::try_from(count).map_err(Into::into)
+        }).await
     }
 
-    pub async fn record_interaction(&self, _interaction: MessageInteractionInput) -> anyhow::Result<String> {
-        todo!("RED: implement interaction event insertion")
+    /// Records reaction add/remove events without deleting earlier events.
+    pub async fn record_interaction(
+        &self,
+        interaction: MessageInteractionInput,
+    ) -> anyhow::Result<String> {
+        self.with_connection(move |connection| {
+            let transaction = connection.transaction()?;
+            let hash = interaction_hash(&interaction);
+            let existing: Option<(String, String, String, String, bool, bool)> = transaction.query_row(
+                "SELECT discord_message_id, react_emoji_id, timestamp, react_user_id, is_add, is_super
+                 FROM message_interactions WHERE hash = ?1",
+                [&hash],
+                |row| Ok((
+                    row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?
+                )),
+            ).optional()?;
+
+            match existing {
+                Some(existing) => {
+                    let requested = (
+                        interaction.discord_message_id.clone(),
+                        interaction.react_emoji_id.clone(),
+                        interaction.timestamp.clone(),
+                        interaction.react_user_id.clone(),
+                        interaction.is_add,
+                        interaction.is_super,
+                    );
+                    anyhow::ensure!(existing == requested, "XXH3-128 interaction hash collision");
+                }
+                None => {
+                    transaction.execute(
+                        "INSERT INTO message_interactions (
+                            hash, discord_message_id, react_emoji_id, timestamp,
+                            react_user_id, is_add, is_super
+                        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                        rusqlite::params![
+                            hash,
+                            interaction.discord_message_id,
+                            interaction.react_emoji_id,
+                            interaction.timestamp,
+                            interaction.react_user_id,
+                            interaction.is_add,
+                            interaction.is_super,
+                        ],
+                    )?;
+                }
+            }
+
+            transaction.commit()?;
+            Ok(hash)
+        }).await
     }
 
-    pub async fn interaction_count(&self, _message_id: String) -> anyhow::Result<u64> {
-        todo!("RED: implement interaction count query")
+    pub async fn interaction_count(&self, message_id: String) -> anyhow::Result<u64> {
+        self.with_connection(move |connection| {
+            let count: i64 = connection.query_row(
+                "SELECT COUNT(*) FROM message_interactions WHERE discord_message_id = ?1",
+                [&message_id],
+                |row| row.get(0),
+            )?;
+            u64::try_from(count).map_err(Into::into)
+        }).await
     }
 
-    pub async fn mark_deleted(&self, _message_id: String, _timestamp: String) -> anyhow::Result<()> {
-        todo!("RED: implement deletion tombstone")
+    /// Marks a message deleted while retaining its metadata and all revisions.
+    pub async fn mark_deleted(&self, message_id: String, timestamp: String) -> anyhow::Result<()> {
+        self.with_connection(move |connection| {
+            let changed = connection.execute(
+                "UPDATE message_metadata SET deleted_at = ?1
+                 WHERE discord_message_id = ?2",
+                rusqlite::params![timestamp, message_id],
+            )?;
+            anyhow::ensure!(changed == 1, "Cannot mark an unknown message as deleted");
+            Ok(())
+        }).await
     }
+}
+
+fn revision_hash(message_id: &str, timestamp: &str, content: &str, original: bool) -> String {
+    let mut bytes = Vec::with_capacity(message_id.len() + timestamp.len() + content.len() + 25);
+    for part in [message_id.as_bytes(), timestamp.as_bytes(), content.as_bytes()] {
+        bytes.extend_from_slice(&(part.len() as u64).to_be_bytes());
+        bytes.extend_from_slice(part);
+    }
+    bytes.push(u8::from(original));
+    format!("{:032x}", xxhash_rust::xxh3::xxh3_128(&bytes))
+}
+
+fn interaction_hash(interaction: &MessageInteractionInput) -> String {
+    let mut bytes = Vec::new();
+    for part in [
+        interaction.discord_message_id.as_bytes(),
+        interaction.react_emoji_id.as_bytes(),
+        interaction.timestamp.as_bytes(),
+        interaction.react_user_id.as_bytes(),
+    ] {
+        bytes.extend_from_slice(&(part.len() as u64).to_be_bytes());
+        bytes.extend_from_slice(part);
+    }
+    bytes.push(u8::from(interaction.is_add));
+    bytes.push(u8::from(interaction.is_super));
+    format!("{:032x}", xxhash_rust::xxh3::xxh3_128(&bytes))
+}
+
+fn insert_revision(
+    transaction: &rusqlite::Transaction<'_>,
+    hash: &str,
+    message_id: &str,
+    timestamp: &str,
+    content: &str,
+    original: bool,
+) -> anyhow::Result<()> {
+    use rusqlite::OptionalExtension;
+
+    let existing: Option<(String, String, String, bool)> = transaction.query_row(
+        "SELECT discord_message_id, timestamp, content, original
+         FROM message_registry WHERE hash = ?1",
+        [hash],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    ).optional()?;
+
+    match existing {
+        Some(existing) => {
+            let requested = (
+                message_id.to_owned(),
+                timestamp.to_owned(),
+                content.to_owned(),
+                original,
+            );
+            anyhow::ensure!(existing == requested, "XXH3-128 message revision hash collision");
+        }
+        None => {
+            transaction.execute(
+                "INSERT INTO message_registry (
+                    hash, discord_message_id, timestamp, content, original
+                ) VALUES (?1, ?2, ?3, ?4, ?5)",
+                rusqlite::params![hash, message_id, timestamp, content, original],
+            )?;
+        }
+    }
+    Ok(())
 }
