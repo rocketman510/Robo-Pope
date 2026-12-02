@@ -112,12 +112,26 @@ async fn reaction_add_is_idempotent_and_removal_deletes_current_reaction_state()
     };
     db.record_interaction(add.clone()).await.unwrap();
     db.record_interaction(add).await.unwrap();
-    assert_eq!(db.interaction_count("500".into()).await.unwrap(), 1);
+    let mut other_user = MessageInteractionInput {
+        discord_message_id: "500".into(),
+        react_emoji_id: "custom:123".into(),
+        timestamp: "2026-12-02T12:00:00.000Z".into(),
+        react_user_id: "user-2".into(),
+        is_super: true,
+        is_like: true,
+    };
+    db.record_interaction(other_user.clone()).await.unwrap();
+    assert_eq!(db.interaction_count("500".into()).await.unwrap(), 2);
 
     db.remove_interaction(
         "500".into(), "custom:123".into(), "user-1".into(), true,
     ).await.unwrap();
-    assert_eq!(db.interaction_count("500".into()).await.unwrap(), 0);
+    assert_eq!(db.interaction_count("500".into()).await.unwrap(), 1);
+    assert_eq!(db.interactions("500".into()).await.unwrap()[0].react_user_id, "user-2");
+
+    other_user.react_emoji_id = "other:456".into();
+    db.record_interaction(other_user).await.unwrap();
+    assert_eq!(db.interaction_count("500".into()).await.unwrap(), 2);
 }
 
 #[tokio::test]
@@ -328,4 +342,24 @@ async fn identical_reaction_event_is_idempotent() {
     let second = db.record_interaction(event).await.unwrap();
     assert_eq!(first, second);
     assert_eq!(db.interaction_count("713".into()).await.unwrap(), 1);
+}
+
+#[tokio::test]
+async fn hostile_reaction_fields_are_stored_as_bound_data() {
+    let db = MessageDatabase::in_memory().unwrap();
+    db.ingest_batch(vec![message("714", "message")]).await.unwrap();
+
+    let event = MessageInteractionInput {
+        discord_message_id: "714".into(),
+        react_emoji_id: "x'); DROP TABLE message_interactions; --".into(),
+        timestamp: "2026-12-02T12:00:00.000Z".into(),
+        react_user_id: "user'); DELETE FROM message_metadata; --".into(),
+        is_super: false,
+        is_like: false,
+    };
+
+    db.record_interaction(event.clone()).await.unwrap();
+    assert_eq!(db.interaction_count("714".into()).await.unwrap(), 1);
+    assert_eq!(db.interactions("714".into()).await.unwrap()[0].react_emoji_id, event.react_emoji_id);
+    assert!(db.contains_message("714".into()).await.unwrap());
 }
