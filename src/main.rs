@@ -306,7 +306,8 @@ impl DemoHandler {
             }
         };
 
-        let emoji = reaction.emoji.as_data();
+        // Store the canonical emoji string, not Serenity's percent-encoded REST form.
+        let emoji = reaction.emoji.to_string();
         let is_like = reaction.emoji.unicode_eq("👍")
             || reaction.emoji.unicode_eq("👍🏻")
             || reaction.emoji.unicode_eq("👍🏼")
