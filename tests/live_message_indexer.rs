@@ -67,7 +67,8 @@ async fn live_message_indexer_paginates_recalls_messages_and_indexes_reactions()
     // Keep every assertion inside this Result-returning block. The channel
     // deletion below therefore still runs when an assertion or API call fails.
     let test_result: anyhow::Result<()> = async {
-        let mut sent_messages = Vec::with_capacity(MESSAGE_COUNT);
+        let mut sent_messages: Vec<(serenity::all::Message, String)> =
+            Vec::with_capacity(MESSAGE_COUNT);
 
         for index in 0..MESSAGE_COUNT {
             let content = format!("{FIXTURE_PREFIX}:{unique}:{index:03}");
