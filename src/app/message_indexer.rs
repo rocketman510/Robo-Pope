@@ -780,7 +780,8 @@ impl MessageIndexer {
         channel_id: serenity::all::GenericChannelId,
         guild_id: serenity::all::GuildId,
     ) -> anyhow::Result<u64> {
-        use serenity::all::GetMessages;
+        use serenity::all::{GetMessages, ReactionTypes};
+        use serenity::nonmax::NonMaxU8;
 
         let mut boundary = IndexBoundary::default();
         let mut before = None;
@@ -805,6 +806,14 @@ impl MessageIndexer {
             let already_indexed = self.database.ingest_batch(inputs).await?;
             inserted_count += already_indexed.iter().filter(|indexed| !**indexed).count() as u64;
 
+            // Reaction state is not included in the message content fields.
+            // Enumerate each current reaction's users separately, including
+            // normal and burst reactions, so the database records the actual
+            // user-to-message associations rather than just aggregate counts.
+            for message in &messages {
+                index_message_reactions(&self.database, http, message).await?;
+            }
+
             let decision = boundary.observe_batch(&already_indexed);
             if decision == BoundaryDecision::Stop {
                 break;
@@ -826,6 +835,88 @@ impl MessageIndexer {
 
         Ok(inserted_count)
     }
+}
+
+
+/// Records the current user associations for every reaction on a fetched message.
+async fn index_message_reactions(
+    database: &MessageDatabase,
+    http: &serenity::http::Http,
+    message: &serenity::all::Message,
+) -> anyhow::Result<()> {
+    use serenity::all::ReactionTypes;
+    use serenity::nonmax::NonMaxU8;
+
+    let page_limit = NonMaxU8::new(100)
+        .expect("100 is a valid Discord reaction-user page size");
+
+    for reaction in &message.reactions {
+        for (reaction_type, count) in [
+            (ReactionTypes::Normal, reaction.count_details.normal),
+            (ReactionTypes::Burst, reaction.count_details.burst),
+        ] {
+            if count == 0 {
+                continue;
+            }
+
+            let mut after = None;
+
+            loop {
+                let users = message
+                    .reaction_users(
+                        http,
+                        reaction.reaction_type.clone(),
+                        Some(reaction_type),
+                        Some(page_limit),
+                        after,
+                    )
+                    .await?;
+
+                if users.is_empty() {
+                    break;
+                }
+
+                for user in &users {
+                    let emoji = reaction.reaction_type.as_data();
+                    let is_like = matches!(
+                        emoji.as_str(),
+                        "👍" | "👍🏻" | "👍🏼" | "👍🏽" | "👍🏾" | "👍🏿"
+                    );
+
+                    database
+                        .record_interaction(MessageInteractionInput {
+                            discord_message_id: message.id.to_string(),
+                            react_emoji_id: emoji.clone(),
+                            timestamp: message.timestamp.to_string(),
+                            react_user_id: user.id.to_string(),
+                            is_super: reaction_type == ReactionTypes::Burst,
+                            is_like,
+                        })
+                        .await?;
+                }
+
+                let next_after = users
+                    .last()
+                    .expect("a non-empty user page has a final user")
+                    .id;
+
+                if after == Some(next_after) {
+                    anyhow::bail!(
+                        "Discord returned a repeated reaction-user pagination cursor for message {}",
+                        message.id
+                    );
+                }
+
+                if users.len() < 100 {
+                    break;
+                }
+
+                after = Some(next_after);
+            }
+        }
+    }
+
+    Ok(())
 }
 
 pub fn message_to_input(
