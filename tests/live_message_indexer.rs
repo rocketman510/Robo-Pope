@@ -228,7 +228,7 @@ async fn live_message_indexer_paginates_recalls_messages_and_indexes_reactions()
     .await;
 
     let cleanup_result = channel
-        .delete(&http)
+        .delete(&http, Some("Robo-Pope live indexer integration test cleanup"))
         .await
         .context("Failed to delete the temporary integration-test channel");
 
