@@ -54,7 +54,7 @@ async fn live_message_indexer_paginates_recalls_messages_and_indexes_reactions()
     let channel = guild_id
         .create_channel(
             &http,
-            CreateChannel::new(&channel_name).kind(ChannelType::Text),
+            CreateChannel::new(channel_name.clone()).kind(ChannelType::Text),
         )
         .await
         .context("Could not create the temporary test channel; the bot needs Manage Channels")?;
@@ -72,7 +72,7 @@ async fn live_message_indexer_paginates_recalls_messages_and_indexes_reactions()
         for index in 0..MESSAGE_COUNT {
             let content = format!("{FIXTURE_PREFIX}:{unique}:{index:03}");
             let message = channel
-                .send_message(&http, CreateMessage::new().content(&content))
+                .send_message(&http, CreateMessage::new().content(content.clone()))
                 .await
                 .with_context(|| format!("Could not send fixture message {index}"))?;
             sent_messages.push((message, content));
