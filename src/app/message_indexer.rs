@@ -877,7 +877,8 @@ async fn index_message_reactions(
                 }
 
                 for user in &users {
-                    let emoji = reaction.reaction_type.as_data();
+                    // `as_data()` is percent-encoded for REST requests; persist the canonical emoji.
+                    let emoji = reaction.reaction_type.to_string();
                     let is_like = matches!(
                         emoji.as_str(),
                         "👍" | "👍🏻" | "👍🏼" | "👍🏽" | "👍🏾" | "👍🏿"
