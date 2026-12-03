@@ -71,8 +71,12 @@ async fn live_message_indexer_paginates_recalls_messages_and_indexes_reactions()
 
         for index in 0..MESSAGE_COUNT {
             let content = format!("{FIXTURE_PREFIX}:{unique}:{index:03}");
+            let mut builder = CreateMessage::new().content(content.clone());
+            if index == MESSAGE_COUNT - 1 {
+                builder = builder.reference_message(&sent_messages[0].0);
+            }
             let message = channel
-                .send_message(&http, CreateMessage::new().content(content.clone()))
+                .send_message(&http, builder)
                 .await
                 .with_context(|| format!("Could not send fixture message {index}"))?;
             sent_messages.push((message, content));
@@ -140,8 +144,17 @@ async fn live_message_indexer_paginates_recalls_messages_and_indexes_reactions()
                 metadata.author_id == bot_id_text,
                 "Message {index} has the wrong author ID"
             );
+            let expected_reply_to = if index == MESSAGE_COUNT - 1 {
+                Some(sent_messages[0].0.id.to_string())
+            } else {
+                None
+            };
             ensure!(
-                metadata.author_username_at_time_of_send == bot_user.name,
+                metadata.reply_to_id == expected_reply_to,
+                "Message {index} has an incorrect reply reference"
+            );
+            ensure!(
+                metadata.author_username_at_time_of_send == bot_user.name.to_string(),
                 "Message {index} has the wrong author username"
             );
             ensure!(metadata.bot, "Message {index} was not marked as a bot message");
