@@ -19,7 +19,7 @@ use anyhow::{Context, ensure};
 use robo_pope::app::message_indexer::{MessageDatabase, MessageIndexer};
 use serenity::{
     all::{
-        ChannelType, CreateChannel, CreateMessage, GuildId, Http, ReactionType, Token,
+        ChannelType, CreateChannel, CreateMessage, GuildId, Http, Token,
     },
 };
 
@@ -61,7 +61,7 @@ async fn live_message_indexer_paginates_recalls_messages_and_indexes_reactions()
 
     println!(
         "Created temporary channel {} ({}) in guild {}",
-        channel.name, channel.id, guild_id
+        channel.base.name, channel.id, guild_id
     );
 
     // Keep every assertion inside this Result-returning block. The channel
@@ -90,7 +90,7 @@ async fn live_message_indexer_paginates_recalls_messages_and_indexes_reactions()
         // React to the oldest and newest fixture messages. The oldest lives
         // on the second history page, so this also checks reaction retrieval
         // after message pagination has crossed the 100-message boundary.
-        let thumbs_up = ReactionType::Unicode("👍".into());
+        let thumbs_up = '👍';
         sent_messages[0].0
             .react(&http, thumbs_up.clone())
             .await
@@ -243,6 +243,7 @@ async fn live_message_indexer_paginates_recalls_messages_and_indexes_reactions()
     let cleanup_result = channel
         .delete(&http, Some("Robo-Pope live indexer integration test cleanup"))
         .await
+        .map(|_| ())
         .context("Failed to delete the temporary integration-test channel");
 
     match (test_result, cleanup_result) {
