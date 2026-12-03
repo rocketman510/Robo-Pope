@@ -194,7 +194,7 @@ async fn live_message_indexer_paginates_recalls_messages_and_indexes_reactions()
             );
             ensure!(
                 interaction.react_emoji_id == "👍",
-                "The indexed reaction for message {index} has the wrong emoji"
+                "The indexed reaction for message {index} has the wrong emoji: {:?}", interaction.react_emoji_id
             );
             ensure!(
                 !interaction.is_super && interaction.is_like,
