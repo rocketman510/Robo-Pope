@@ -243,7 +243,7 @@ async fn removal_only_updates_the_matching_user_emoji_and_reaction_type() {
     let history = db.interactions("803".into()).await.unwrap();
     assert_eq!(history.len(), 4);
     let by_id: std::collections::HashMap<_, _> =
-        history.iter().map(|record| (record.hash, record)).collect();
+        history.iter().map(|record| (record.hash.clone(), record)).collect();
 
     assert!(by_id[&normal].removed);
     assert!(!by_id[&burst].removed);
