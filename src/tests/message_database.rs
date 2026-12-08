@@ -98,43 +98,6 @@ async fn user_supplied_message_text_is_stored_as_data_not_executed_as_sql() {
 }
 
 #[tokio::test]
-async fn reaction_add_is_idempotent_and_removal_deletes_current_reaction_state() {
-    let db = MessageDatabase::in_memory().unwrap();
-    db.ingest_batch(vec![message("500", "hello")]).await.unwrap();
-
-    let add = MessageInteractionInput {
-        discord_message_id: "500".into(),
-        react_emoji_id: "custom:123".into(),
-        timestamp: "2026-12-02T12:00:00.000Z".into(),
-        react_user_id: "user-1".into(),
-        is_super: true,
-        is_like: true,
-    };
-    db.record_interaction(add.clone()).await.unwrap();
-    db.record_interaction(add).await.unwrap();
-    let mut other_user = MessageInteractionInput {
-        discord_message_id: "500".into(),
-        react_emoji_id: "custom:123".into(),
-        timestamp: "2026-12-02T12:00:00.000Z".into(),
-        react_user_id: "user-2".into(),
-        is_super: true,
-        is_like: true,
-    };
-    db.record_interaction(other_user.clone()).await.unwrap();
-    assert_eq!(db.interaction_count("500".into()).await.unwrap(), 2);
-
-    db.remove_interaction(
-        "500".into(), "custom:123".into(), "user-1".into(), true,
-    ).await.unwrap();
-    assert_eq!(db.interaction_count("500".into()).await.unwrap(), 1);
-    assert_eq!(db.interactions("500".into()).await.unwrap()[0].react_user_id, "user-2");
-
-    other_user.react_emoji_id = "other:456".into();
-    db.record_interaction(other_user).await.unwrap();
-    assert_eq!(db.interaction_count("500".into()).await.unwrap(), 2);
-}
-
-#[tokio::test]
 async fn deletion_marks_metadata_without_erasing_message_history() {
     let db = MessageDatabase::in_memory().unwrap();
     db.ingest_batch(vec![message("600", "kept forever")]).await.unwrap();
@@ -189,28 +152,6 @@ async fn repeating_the_same_edit_event_is_idempotent() {
 
     assert_eq!(first, second);
     assert_eq!(db.revision_count("701".into()).await.unwrap(), 2);
-}
-
-#[tokio::test]
-async fn interaction_query_exposes_message_timestamp_like_and_super_flags() {
-    let db = MessageDatabase::in_memory().unwrap();
-    db.ingest_batch(vec![message("702", "hello")]).await.unwrap();
-
-    let event = MessageInteractionInput {
-        discord_message_id: "702".into(),
-        react_emoji_id: "thumbsup".into(),
-        timestamp: "2026-12-02T12:00:00.000Z".into(),
-        react_user_id: "user-1".into(),
-        is_super: true,
-        is_like: true,
-    };
-    db.record_interaction(event).await.unwrap();
-
-    let events = db.interactions("702".into()).await.unwrap();
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0].timestamp, "2026-12-02T12:00:00.000Z");
-    assert!(events[0].is_super);
-    assert!(events[0].is_like);
 }
 
 #[tokio::test]
@@ -325,41 +266,3 @@ async fn same_timestamp_different_edits_retain_insertion_order_as_latest() {
     assert_eq!(db.revisions("712".into()).await.unwrap().last().unwrap().content, "second");
 }
 
-#[tokio::test]
-async fn identical_reaction_event_is_idempotent() {
-    let db = MessageDatabase::in_memory().unwrap();
-    db.ingest_batch(vec![message("713", "hello")]).await.unwrap();
-    let event = MessageInteractionInput {
-        discord_message_id: "713".into(),
-        react_emoji_id: "thumbsup".into(),
-        timestamp: "2026-12-02T12:00:00.000Z".into(),
-        react_user_id: "user-1".into(),
-        is_super: false,
-        is_like: true,
-    };
-
-    let first = db.record_interaction(event.clone()).await.unwrap();
-    let second = db.record_interaction(event).await.unwrap();
-    assert_eq!(first, second);
-    assert_eq!(db.interaction_count("713".into()).await.unwrap(), 1);
-}
-
-#[tokio::test]
-async fn hostile_reaction_fields_are_stored_as_bound_data() {
-    let db = MessageDatabase::in_memory().unwrap();
-    db.ingest_batch(vec![message("714", "message")]).await.unwrap();
-
-    let event = MessageInteractionInput {
-        discord_message_id: "714".into(),
-        react_emoji_id: "x'); DROP TABLE message_interactions; --".into(),
-        timestamp: "2026-12-02T12:00:00.000Z".into(),
-        react_user_id: "user'); DELETE FROM message_metadata; --".into(),
-        is_super: false,
-        is_like: false,
-    };
-
-    db.record_interaction(event.clone()).await.unwrap();
-    assert_eq!(db.interaction_count("714".into()).await.unwrap(), 1);
-    assert_eq!(db.interactions("714".into()).await.unwrap()[0].react_emoji_id, event.react_emoji_id);
-    assert!(db.contains_message("714".into()).await.unwrap());
-}

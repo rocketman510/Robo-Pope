@@ -16,10 +16,10 @@ use std::{
 };
 
 use anyhow::{Context, ensure};
-use robo_pope::app::message_indexer::{MessageDatabase, MessageIndexer};
+use robo_pope::app::message_indexer::{MessageDatabase, MessageIndexer, MessageInteractionInput};
 use serenity::{
     all::{
-        ChannelType, CreateChannel, CreateMessage, GuildId, Http, Token,
+        ChannelType, CreateChannel, CreateMessage, GuildId, Http, Timestamp, Token,
     },
 };
 
@@ -201,8 +201,16 @@ async fn live_message_indexer_paginates_recalls_messages_and_indexes_reactions()
                 "The indexed thumbs-up reaction for message {index} has incorrect flags"
             );
             ensure!(
-                interaction.timestamp == sent_messages[index].0.timestamp.to_string(),
-                "The reaction for message {index} does not use the message timestamp"
+                interaction.message_timestamp == sent_messages[index].0.timestamp.to_string(),
+                "The reaction record did not preserve the parent message timestamp"
+            );
+            ensure!(
+                interaction.added_at.is_none(),
+                "A REST reaction snapshot must not invent an individual reaction-add timestamp"
+            );
+            ensure!(
+                !interaction.removed && interaction.removed_at.is_none(),
+                "A newly observed historical reaction must start active"
             );
         }
 
@@ -233,6 +241,68 @@ async fn live_message_indexer_paginates_recalls_messages_and_indexes_reactions()
                 "The second scan duplicated the reaction for fixture message {index}"
             );
         }
+
+
+        // This integration test uses Discord's HTTP API for history retrieval.
+        // It does not start a Gateway client, so exercise the same persistence
+        // boundary with explicit event timestamps to verify removal and re-add
+        // history independently of Gateway transport.
+        let target_message = &sent_messages[0].0;
+        let target_message_id = target_message.id.to_string();
+        let before_removal = database
+            .interactions(target_message_id.clone())
+            .await?
+            .into_iter()
+            .next()
+            .context("The oldest fixture reaction was not indexed")?;
+        let removed_at = Timestamp::now().to_string();
+
+        ensure!(
+            database.remove_interaction(
+                target_message_id.clone(),
+                "👍".into(),
+                bot_id_text.clone(),
+                false,
+                removed_at.clone(),
+            ).await? == 1,
+            "The active reaction should have been marked removed"
+        );
+
+        let after_removal = database.interactions(target_message_id.clone()).await?;
+        ensure!(after_removal.len() == 1, "Removal must retain the original reaction record");
+        ensure!(
+            after_removal[0].id == before_removal.id,
+            "Removal must update the original reaction record rather than replace it"
+        );
+        ensure!(after_removal[0].removed, "The original reaction record was not marked removed");
+        ensure!(
+            after_removal[0].removed_at.as_deref() == Some(removed_at.as_str()),
+            "The reaction removal timestamp was not preserved"
+        );
+
+        let added_at = Timestamp::now().to_string();
+        let second_id = database.record_interaction(MessageInteractionInput {
+            discord_message_id: target_message_id.clone(),
+            react_emoji_id: "👍".into(),
+            message_timestamp: target_message.timestamp.to_string(),
+            react_user_id: bot_id_text.clone(),
+            added_at: Some(added_at.clone()),
+            is_super: false,
+            is_like: true,
+        }).await?;
+
+        ensure!(
+            second_id != before_removal.id,
+            "A re-addition must receive a new reaction record ID"
+        );
+        let complete_history = database.interactions(target_message_id.clone()).await?;
+        ensure!(complete_history.len() == 2, "A removal and later re-addition must retain two records");
+        ensure!(complete_history[0].removed, "The first reaction record should remain removed");
+        ensure!(!complete_history[1].removed, "The re-added reaction should be active");
+        ensure!(
+            complete_history[1].added_at.as_deref() == Some(added_at.as_str()),
+            "The new reaction's addition timestamp was not stored"
+        );
 
         println!(
             "Verified {MESSAGE_COUNT} messages, two history pages, exact content/metadata recall, and reactions."

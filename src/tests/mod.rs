@@ -18,6 +18,7 @@ mod routing_contract;
 mod database_contract;
 mod message_indexer;
 mod message_database;
+mod message_reaction_history;
 mod store;
 mod validation;
 mod support;

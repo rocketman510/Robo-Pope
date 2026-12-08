@@ -52,21 +52,56 @@ A repeated delivery of the same latest edit with the same timestamp and content 
 
 ### `message_interactions`
 
-A current-state record of per-user reactions on messages.
+An append-only history of individual reaction additions. A row represents one
+addition, not merely the current relationship between a user and an emoji.
 
 Fields:
 
-- `hash`: XXH3-128 fingerprint and primary key.
+- `id`: unique SQLite integer reaction-record ID.
 - `discord_message_id`: message receiving the reaction.
-- `react_emoji_id`: stable emoji representation.
-- `timestamp`: original message creation timestamp.
-- `react_user_id`: user who currently has the reaction on the message.
+- `react_emoji_id`: canonical emoji identity. Unicode emoji are stored as
+  their Unicode representation; custom emoji retain identifying information.
+- `message_timestamp`: the parent message's creation timestamp. This preserves
+  the information stored in the previous schema; it is not the reaction-add
+  time.
+- `react_user_id`: user who added the reaction.
+- `added_at`: time Robo-Pope observed the add event, when available. This is
+  not a timestamp supplied by Discord and must not be described as the exact
+  moment the user clicked. Historical REST snapshots have no per-reaction
+  addition time, so this field is `NULL` for those rows.
 - `is_super`: whether Discord marked the reaction as a burst/super reaction.
 - `is_like`: whether the reaction was a thumbs-up.
+- `removed`: whether a corresponding removal event has been observed. New
+  rows start as `false`.
+- `removed_at`: time Robo-Pope observed the removal event, or `NULL` while
+  the reaction is active.
 
-A reaction add inserts or refreshes the association. A reaction removal deletes that association. This table is current state, not a historical reaction-event log.
+Adding a reaction creates a record. A duplicate delivery while the same
+reaction is still active is idempotent. Removing a reaction updates the active
+record matching the message, user, emoji, and reaction type: it sets
+`removed = true` and records `removed_at`. It does not delete the row.
+If the user later adds the same reaction again, a new row with a new `id` is
+created. The earlier row remains unchanged.
 
-Discord does not provide the original timestamp of an individual historical reaction. Historical reaction counts and users are not a substitute for per-user timestamps. The timestamp stored with a reaction is therefore the message timestamp, as requested, and must not be interpreted as the time the reaction was added.
+A partial unique index permits at most one active record for the same
+(message, user, emoji, reaction type), while allowing any number of removed
+historical records for that identity.
+
+No field attributes a removal to a moderator or the reacting user. Discord
+does not provide reliable actor attribution for the reaction-removal event, so
+Robo-Pope records only that the reaction was removed.
+
+The old schema stored one current-state row with a deterministic `hash` and a
+`timestamp` that represented the parent message's creation time. Migration
+preserves that old timestamp as `message_timestamp`, retains the old hash as
+`legacy_hash`, and converts each existing row into an active reaction record.
+Its `added_at` remains `NULL`; migration must not misrepresent the message
+timestamp as the reaction-add timestamp.
+
+Discord's REST reaction-user listing supplies the current users but not
+individual add timestamps. Historical indexing therefore creates active
+records with unknown `added_at`. Only live Gateway observations can populate
+the observation timestamp for an addition.
 
 ## Historical indexing algorithm
 
@@ -109,7 +144,10 @@ This prevents a message inserted by the live Gateway handler from making the ind
 - Message create: insert metadata and initial content, if the message ID is new.
 - Message update: append the updated content as a revision. When a cached old copy exists for a previously unseen message, record it first as the original content. Otherwise, the current content is the only version Discord has supplied.
 - Message delete: mark the metadata row deleted when it is already known.
-- Reaction add/remove: append an interaction event. If the parent message is not yet indexed, hydrate it from the event's cached message or fetch it before inserting the interaction.
+- Reaction add: create an individual reaction record, with the time the bot observed the event.
+- Reaction remove: update the matching active reaction record by setting `removed` and `removed_at`. Never delete the historical record.
+- If the parent message is not yet indexed, hydrate it from the event's cached message or fetch it before writing the reaction record.
+- Discord does not reveal who initiated a reaction removal; no user or moderator attribution is stored.
 
 The Gateway listener is active while historical indexing runs. Both paths share the same database and all SQL values are parameter-bound rather than interpolated into SQL strings.
 
@@ -133,7 +171,10 @@ Coverage includes:
 - Idempotent message ingestion.
 - Append-only revision history and latest-revision selection.
 - Same-timestamp revision identities.
-- Current reaction associations, removal, message timestamps, like, and super-reaction fields.
+- Append-only reaction-addition records, in-place removal tombstones, repeated add/remove cycles, active-event idempotency, and exact user/emoji/reaction-type matching.
+- Nullable addition timestamps for historical REST observations, with no invented timestamps.
+- Reaction-history migration from the previous hash-keyed current-state table, including preservation of legacy hashes and message timestamps.
+- Reaction-history persistence after close/reopen and hostile reaction fields stored as bound data.
 - Deletion tombstones preserving content history.
 - Concurrent historical/live writes.
 - SQLite persistence after close and reopen.
