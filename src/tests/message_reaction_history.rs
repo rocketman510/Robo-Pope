@@ -148,12 +148,12 @@ async fn five_add_remove_cycles_preserve_five_distinct_reaction_records() {
     assert_eq!(db.interaction_count("801".into()).await.unwrap(), 5);
 
     let unique_hashes: std::collections::HashSet<_> =
-        history.iter().map(|record| record.hash).collect();
-    assert_eq!(unique_ids.len(), 5);
+        history.iter().map(|record| record.hash.clone()).collect();
+    assert_eq!(unique_hashes.len(), 5);
     assert_eq!(
         unique_hashes,
         ids.into_iter().collect(),
-        "each addition must have its own stable record ID",
+        "each addition must have its own stable XXH3-128 hash",
     );
     assert!(history.iter().all(|record| record.removed));
     assert!(history.iter().all(|record| record.removed_at.is_some()));
