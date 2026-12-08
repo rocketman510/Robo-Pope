@@ -1,6 +1,4 @@
-use crate::app::message_indexer::{
-    MessageDatabase, MessageInput, MessageInteractionInput,
-};
+use crate::app::message_indexer::{MessageDatabase, MessageInput};
 
 fn message(id: &str, content: &str) -> MessageInput {
     MessageInput {
