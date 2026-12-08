@@ -93,8 +93,8 @@ Robo-Pope records only that the reaction was removed.
 
 The old schema stored one current-state row with a deterministic `hash` and a
 `timestamp` that represented the parent message's creation time. Migration
-preserves that old timestamp as `message_timestamp`, retains the old hash as
-`legacy_hash`, and converts each existing row into an active reaction record.
+preserves that old timestamp as `message_timestamp`, retains the old hash as the new record's primary key, and converts each
+existing row into an active reaction record.
 Its `added_at` remains `NULL`; migration must not misrepresent the message
 timestamp as the reaction-add timestamp.
 

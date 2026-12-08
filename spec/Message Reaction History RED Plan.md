@@ -33,7 +33,7 @@ No removal actor or moderator attribution is stored.
 The reaction test suite must prove:
 
 1. A removal changes the existing row's `removed` and `removed_at` fields
-   without changing its ID or deleting it.
+   without changing its hash or deleting it.
 2. Five add/remove cycles produce five distinct rows, all retained as removed.
 3. Duplicate delivery of an active add is idempotent, while a genuine re-add
    after removal receives a new hash.
@@ -55,7 +55,7 @@ The opt-in live indexer integration test must verify that REST reaction
 snapshots create active records with unknown `added_at`, and that a second
 history scan does not duplicate those records. It must then exercise the
 persistence boundary with a removal and later re-addition, verifying that the
-original ID remains as a removed row and the later addition receives a new ID.
+original hash remains on the removed row and the later addition receives a new hash.
 
 The existing test uses Discord HTTP calls but does not start a Gateway client.
 Its lifecycle simulation therefore tests the database boundary, not the
