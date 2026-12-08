@@ -356,6 +356,7 @@ async fn legacy_current_state_rows_are_migrated_without_losing_their_data() {
     assert_eq!(history[0].removed_at, None);
 
     // Migration retains the original hash as the new record's primary key.
+    let connection = rusqlite::Connection::open(&path).unwrap();
 
     let schema_version: i64 = connection.query_row(
         "PRAGMA user_version",
