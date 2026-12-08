@@ -319,8 +319,9 @@ impl DemoHandler {
             self.app.db.messages.record_interaction(MessageInteractionInput {
                 discord_message_id: message_id,
                 react_emoji_id: emoji,
-                timestamp: metadata.timestamp,
+                message_timestamp: metadata.timestamp,
                 react_user_id: user_id.to_string(),
+                added_at: Some(Timestamp::now().to_string()),
                 is_super: reaction.burst,
                 is_like,
             }).await.map(|_| ())
@@ -330,6 +331,7 @@ impl DemoHandler {
                 emoji,
                 user_id.to_string(),
                 reaction.burst,
+                Timestamp::now().to_string(),
             ).await.map(|_| ())
         };
 

@@ -57,7 +57,7 @@ addition, not merely the current relationship between a user and an emoji.
 
 Fields:
 
-- `id`: unique SQLite integer reaction-record ID.
+- `hash`: XXH3-128 fingerprint and primary key for this individual reaction addition.
 - `discord_message_id`: message receiving the reaction.
 - `react_emoji_id`: canonical emoji identity. Unicode emoji are stored as
   their Unicode representation; custom emoji retain identifying information.
@@ -80,7 +80,7 @@ Adding a reaction creates a record. A duplicate delivery while the same
 reaction is still active is idempotent. Removing a reaction updates the active
 record matching the message, user, emoji, and reaction type: it sets
 `removed = true` and records `removed_at`. It does not delete the row.
-If the user later adds the same reaction again, a new row with a new `id` is
+If the user later adds the same reaction again, a new row with a new `hash` is
 created. The earlier row remains unchanged.
 
 A partial unique index permits at most one active record for the same

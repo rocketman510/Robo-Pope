@@ -57,7 +57,7 @@ async fn removal_updates_the_added_record_instead_of_deleting_it() {
     let db = MessageDatabase::in_memory().unwrap();
     db.ingest_batch(vec![message("800", "reaction history")]).await.unwrap();
 
-    let id = db.record_interaction(interaction(
+    let hash = db.record_interaction(interaction(
         "800",
         "user-1",
         "custom:123",
@@ -67,7 +67,7 @@ async fn removal_updates_the_added_record_instead_of_deleting_it() {
 
     let before = db.interactions("800".into()).await.unwrap();
     assert_eq!(before.len(), 1);
-    assert_eq!(before[0].id, id);
+    assert_eq!(before[0].hash, hash);
     assert!(!before[0].removed);
     assert_eq!(
         before[0].added_at.as_deref(),
@@ -90,7 +90,7 @@ async fn removal_updates_the_added_record_instead_of_deleting_it() {
     assert_eq!(updated, 1);
     let after = db.interactions("800".into()).await.unwrap();
     assert_eq!(after.len(), 1, "removal must not erase the reaction record");
-    assert_eq!(after[0].id, id, "removal must update the original record");
+    assert_eq!(after[0].hash, hash, "removal must update the original record");
     assert!(after[0].removed);
     assert_eq!(
         after[0].removed_at.as_deref(),
@@ -122,14 +122,14 @@ async fn five_add_remove_cycles_preserve_five_distinct_reaction_records() {
         let added_at = format!("2026-12-02T12:01:{cycle:02}.000Z");
         let removed_at = format!("2026-12-02T12:02:{cycle:02}.000Z");
 
-        let id = db.record_interaction(interaction(
+        let hash = db.record_interaction(interaction(
             "801",
             "user-1",
             "👍",
             Some(&added_at),
             false,
         )).await.unwrap();
-        ids.push(id);
+        ids.push(hash);
 
         assert_eq!(
             db.remove_interaction(
@@ -147,11 +147,11 @@ async fn five_add_remove_cycles_preserve_five_distinct_reaction_records() {
     assert_eq!(history.len(), 5);
     assert_eq!(db.interaction_count("801".into()).await.unwrap(), 5);
 
-    let unique_ids: std::collections::HashSet<_> =
-        history.iter().map(|record| record.id).collect();
+    let unique_hashes: std::collections::HashSet<_> =
+        history.iter().map(|record| record.hash).collect();
     assert_eq!(unique_ids.len(), 5);
     assert_eq!(
-        unique_ids,
+        unique_hashes,
         ids.into_iter().collect(),
         "each addition must have its own stable record ID",
     );
@@ -172,10 +172,10 @@ async fn duplicate_add_delivery_is_idempotent_but_a_readd_gets_a_new_record() {
         Some("2026-12-02T12:01:00.000Z"),
         false,
     );
-    let first_id = db.record_interaction(first_event.clone()).await.unwrap();
+    let first_hash = db.record_interaction(first_event.clone()).await.unwrap();
     let duplicate_id = db.record_interaction(first_event).await.unwrap();
 
-    assert_eq!(first_id, duplicate_id);
+    assert_eq!(first_hash, duplicate_id);
     assert_eq!(db.interaction_count("802".into()).await.unwrap(), 1);
 
     assert_eq!(
@@ -189,7 +189,7 @@ async fn duplicate_add_delivery_is_idempotent_but_a_readd_gets_a_new_record() {
         1,
     );
 
-    let second_id = db.record_interaction(interaction(
+    let second_hash = db.record_interaction(interaction(
         "802",
         "user-1",
         "👍",
@@ -197,12 +197,12 @@ async fn duplicate_add_delivery_is_idempotent_but_a_readd_gets_a_new_record() {
         false,
     )).await.unwrap();
 
-    assert_ne!(first_id, second_id);
+    assert_ne!(first_hash, second_hash);
     let history = db.interactions("802".into()).await.unwrap();
     assert_eq!(history.len(), 2);
-    assert_eq!(history[0].id, first_id);
+    assert_eq!(history[0].hash, first_hash);
     assert!(history[0].removed);
-    assert_eq!(history[1].id, second_id);
+    assert_eq!(history[1].hash, second_hash);
     assert!(!history[1].removed);
     assert_eq!(
         history[1].added_at.as_deref(),
@@ -243,7 +243,7 @@ async fn removal_only_updates_the_matching_user_emoji_and_reaction_type() {
     let history = db.interactions("803".into()).await.unwrap();
     assert_eq!(history.len(), 4);
     let by_id: std::collections::HashMap<_, _> =
-        history.iter().map(|record| (record.id, record)).collect();
+        history.iter().map(|record| (record.hash, record)).collect();
 
     assert!(by_id[&normal].removed);
     assert!(!by_id[&burst].removed);
@@ -273,7 +273,7 @@ async fn historical_reaction_snapshot_does_not_invent_an_addition_timestamp() {
     let db = MessageDatabase::in_memory().unwrap();
     db.ingest_batch(vec![message("805", "historical snapshot")]).await.unwrap();
 
-    let id = db.record_interaction(interaction(
+    let hash = db.record_interaction(interaction(
         "805",
         "user-1",
         "👍",
@@ -283,7 +283,7 @@ async fn historical_reaction_snapshot_does_not_invent_an_addition_timestamp() {
 
     let history = db.interactions("805".into()).await.unwrap();
     assert_eq!(history.len(), 1);
-    assert_eq!(history[0].id, id);
+    assert_eq!(history[0].hash, hash);
     assert_eq!(history[0].added_at, None);
     assert!(!history[0].removed);
     assert_eq!(history[0].removed_at, None);
@@ -344,7 +344,7 @@ async fn legacy_current_state_rows_are_migrated_without_losing_their_data() {
     let history = db.interactions("legacy-message".into()).await.unwrap();
 
     assert_eq!(history.len(), 1);
-    assert!(history[0].id > 0);
+    assert_eq!(history[0].hash, "legacy-hash-123");
     assert_eq!(history[0].discord_message_id, "legacy-message");
     assert_eq!(history[0].react_emoji_id, "👍");
     assert_eq!(history[0].message_timestamp, "2026-12-02T12:00:00.000Z");
@@ -355,15 +355,7 @@ async fn legacy_current_state_rows_are_migrated_without_losing_their_data() {
     assert!(!history[0].removed);
     assert_eq!(history[0].removed_at, None);
 
-    // The old fingerprint is retained as migration metadata, even though a
-    // reaction's durable identity is now its new integer record ID.
-    let connection = rusqlite::Connection::open(&path).unwrap();
-    let legacy_hash: String = connection.query_row(
-        "SELECT legacy_hash FROM message_interactions WHERE id = ?1",
-        [history[0].id],
-        |row| row.get(0),
-    ).unwrap();
-    assert_eq!(legacy_hash, "legacy-hash-123");
+    // Migration retains the original hash as the new record's primary key.
 
     let schema_version: i64 = connection.query_row(
         "PRAGMA user_version",
@@ -380,12 +372,12 @@ async fn legacy_current_state_rows_are_migrated_without_losing_their_data() {
 #[tokio::test]
 async fn reaction_history_survives_closing_and_reopening_the_database() {
     let path = temporary_database_path("persistence");
-    let first_id;
+    let first_hash;
 
     {
         let db = MessageDatabase::open(&path).unwrap();
         db.ingest_batch(vec![message("806", "persistent reactions")]).await.unwrap();
-        first_id = db.record_interaction(interaction(
+        first_hash = db.record_interaction(interaction(
             "806",
             "user-1",
             "👍",
@@ -406,21 +398,21 @@ async fn reaction_history_survives_closing_and_reopening_the_database() {
         let db = MessageDatabase::open(&path).unwrap();
         let history = db.interactions("806".into()).await.unwrap();
         assert_eq!(history.len(), 1);
-        assert_eq!(history[0].id, first_id);
+        assert_eq!(history[0].hash, first_hash);
         assert!(history[0].removed);
         assert_eq!(
             history[0].removed_at.as_deref(),
             Some("2026-12-02T12:02:00.000Z"),
         );
 
-        let second_id = db.record_interaction(interaction(
+        let second_hash = db.record_interaction(interaction(
             "806",
             "user-1",
             "👍",
             Some("2026-12-02T12:03:00.000Z"),
             false,
         )).await.unwrap();
-        assert_ne!(first_id, second_id);
+        assert_ne!(first_hash, second_hash);
 
         let history = db.interactions("806".into()).await.unwrap();
         assert_eq!(history.len(), 2);

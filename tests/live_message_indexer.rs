@@ -271,7 +271,7 @@ async fn live_message_indexer_paginates_recalls_messages_and_indexes_reactions()
         let after_removal = database.interactions(target_message_id.clone()).await?;
         ensure!(after_removal.len() == 1, "Removal must retain the original reaction record");
         ensure!(
-            after_removal[0].id == before_removal.id,
+            after_removal[0].hash == before_removal.hash,
             "Removal must update the original reaction record rather than replace it"
         );
         ensure!(after_removal[0].removed, "The original reaction record was not marked removed");
@@ -281,7 +281,7 @@ async fn live_message_indexer_paginates_recalls_messages_and_indexes_reactions()
         );
 
         let added_at = Timestamp::now().to_string();
-        let second_id = database.record_interaction(MessageInteractionInput {
+        let second_hash = database.record_interaction(MessageInteractionInput {
             discord_message_id: target_message_id.clone(),
             react_emoji_id: "👍".into(),
             message_timestamp: target_message.timestamp.to_string(),
@@ -292,7 +292,7 @@ async fn live_message_indexer_paginates_recalls_messages_and_indexes_reactions()
         }).await?;
 
         ensure!(
-            second_id != before_removal.id,
+            second_hash != before_removal.hash,
             "A re-addition must receive a new reaction record ID"
         );
         let complete_history = database.interactions(target_message_id.clone()).await?;

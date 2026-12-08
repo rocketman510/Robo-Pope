@@ -134,21 +134,30 @@ pub struct MessageRevision {
 pub struct MessageInteractionInput {
     pub discord_message_id: String,
     pub react_emoji_id: String,
-    pub timestamp: String,
+    /// Parent message creation time, retained independently from reaction time.
+    pub message_timestamp: String,
     pub react_user_id: String,
+    /// Time the bot observed the addition. Historical REST snapshots use None.
+    pub added_at: Option<String>,
     pub is_super: bool,
     pub is_like: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MessageInteractionRecord {
+    /// XXH3-128 identity of this individual reaction addition.
     pub hash: String,
     pub discord_message_id: String,
     pub react_emoji_id: String,
-    pub timestamp: String,
+    /// Parent message creation time; not the reaction-add time.
+    pub message_timestamp: String,
     pub react_user_id: String,
+    /// Time the bot observed the addition, if known.
+    pub added_at: Option<String>,
     pub is_super: bool,
     pub is_like: bool,
+    pub removed: bool,
+    pub removed_at: Option<String>,
 }
 
 /// SQLite-backed message history, separate from the framework routing Store.
@@ -169,7 +178,7 @@ impl MessageDatabase {
         Self::from_connection(rusqlite::Connection::open_in_memory()?)
     }
 
-    fn from_connection(connection: rusqlite::Connection) -> anyhow::Result<Self> {
+    fn from_connection(mut connection: rusqlite::Connection) -> anyhow::Result<Self> {
         connection.execute_batch(
             "PRAGMA foreign_keys = ON;
              PRAGMA journal_mode = WAL;
@@ -199,20 +208,9 @@ impl MessageDatabase {
                  original INTEGER NOT NULL CHECK (original IN (0, 1))
              );
              CREATE INDEX IF NOT EXISTS message_registry_message_timestamp
-                 ON message_registry (discord_message_id, timestamp DESC);
-             CREATE TABLE IF NOT EXISTS message_interactions (
-                 hash TEXT PRIMARY KEY NOT NULL,
-                 discord_message_id TEXT NOT NULL
-                     REFERENCES message_metadata(discord_message_id) ON DELETE RESTRICT,
-                 react_emoji_id TEXT NOT NULL,
-                 timestamp TEXT NOT NULL,
-                 react_user_id TEXT NOT NULL,
-                 is_super INTEGER NOT NULL CHECK (is_super IN (0, 1)),
-                 is_like INTEGER NOT NULL CHECK (is_like IN (0, 1))
-             );
-             CREATE INDEX IF NOT EXISTS message_interactions_message_timestamp
-                 ON message_interactions (discord_message_id, timestamp DESC);"
+                 ON message_registry (discord_message_id, timestamp DESC);"
         )?;
+        initialize_message_interactions(&mut connection)?;
 
         Ok(Self {
             connection: std::sync::Arc::new(std::sync::Mutex::new(connection)),
@@ -446,103 +444,134 @@ impl MessageDatabase {
         }).await
     }
 
-    /// Records reaction add/remove events without deleting earlier events.
-    /// Inserts or refreshes a user's current reaction on a message.
-    /// The timestamp is the message's creation timestamp.
+    /// Records one observed reaction addition.
+    ///
+    /// A duplicate add while the matching reaction is active returns its
+    /// existing hash. After removal, a later addition receives a new hash.
+    /// Historical REST snapshots have no individual add timestamp, so their
+    /// `added_at` value is None.
     pub async fn record_interaction(
         &self,
         interaction: MessageInteractionInput,
     ) -> anyhow::Result<String> {
         self.with_connection(move |connection| {
             use rusqlite::OptionalExtension;
+            use rusqlite::TransactionBehavior;
 
-            let transaction = connection.transaction()?;
-            let hash = interaction_hash(&interaction);
-            let existing: Option<(String, String, String, String, bool, bool)> = transaction.query_row(
-                "SELECT discord_message_id, react_emoji_id, timestamp, react_user_id, is_super, is_like
-                 FROM message_interactions WHERE hash = ?1",
-                [&hash],
-                |row| Ok((
-                    row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?
-                )),
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+
+            let active_hash: Option<String> = transaction.query_row(
+                "SELECT hash
+                 FROM message_interactions
+                 WHERE discord_message_id = ?1
+                   AND react_emoji_id = ?2
+                   AND react_user_id = ?3
+                   AND is_super = ?4
+                   AND removed = 0
+                 ORDER BY rowid DESC
+                 LIMIT 1",
+                rusqlite::params![
+                    interaction.discord_message_id,
+                    interaction.react_emoji_id,
+                    interaction.react_user_id,
+                    interaction.is_super,
+                ],
+                |row| row.get(0),
             ).optional()?;
 
-            match existing {
-                Some(existing) => {
-                    let requested = (
-                        interaction.discord_message_id.clone(),
-                        interaction.react_emoji_id.clone(),
-                        interaction.timestamp.clone(),
-                        interaction.react_user_id.clone(),
-                        interaction.is_super,
-                        interaction.is_like,
-                    );
-                    anyhow::ensure!(existing == requested, "XXH3-128 interaction hash collision");
-                }
-                None => {
-                    transaction.execute(
-                        "INSERT INTO message_interactions (
-                            hash, discord_message_id, react_emoji_id, timestamp,
-                            react_user_id, is_super, is_like
-                        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                        rusqlite::params![
-                            hash,
-                            interaction.discord_message_id,
-                            interaction.react_emoji_id,
-                            interaction.timestamp,
-                            interaction.react_user_id,
-                            interaction.is_super,
-                            interaction.is_like,
-                        ],
-                    )?;
-                }
+            if let Some(hash) = active_hash {
+                transaction.commit()?;
+                return Ok(hash);
             }
+
+            // The random nonce distinguishes separate additions, including
+            // historical observations for which added_at is unknown. The
+            // stable identity fields still participate in the XXH3 digest.
+            let nonce: String = transaction.query_row(
+                "SELECT lower(hex(randomblob(16)))",
+                [],
+                |row| row.get(0),
+            )?;
+            let hash = interaction_hash(&interaction, &nonce);
+
+            transaction.execute(
+                "INSERT INTO message_interactions (
+                    hash, discord_message_id, react_emoji_id, message_timestamp,
+                    react_user_id, added_at, is_super, is_like, removed, removed_at
+                ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 0, NULL)",
+                rusqlite::params![
+                    hash,
+                    interaction.discord_message_id,
+                    interaction.react_emoji_id,
+                    interaction.message_timestamp,
+                    interaction.react_user_id,
+                    interaction.added_at,
+                    interaction.is_super,
+                    interaction.is_like,
+                ],
+            )?;
 
             transaction.commit()?;
             Ok(hash)
         }).await
     }
 
-    /// Removes a user's current reaction from a message.
+    /// Marks the matching active reaction as removed without deleting it.
+    ///
+    /// Returns one when an active record was updated and zero when no matching
+    /// active record exists. Repeated removals are therefore idempotent.
     pub async fn remove_interaction(
         &self,
         message_id: String,
         emoji_id: String,
         user_id: String,
         is_super: bool,
+        removed_at: String,
     ) -> anyhow::Result<u64> {
         self.with_connection(move |connection| {
-            let removed = connection.execute(
-                "DELETE FROM message_interactions
-                 WHERE discord_message_id = ?1
-                   AND react_emoji_id = ?2
-                   AND react_user_id = ?3
-                   AND is_super = ?4",
-                rusqlite::params![message_id, emoji_id, user_id, is_super],
+            let changed = connection.execute(
+                "UPDATE message_interactions
+                 SET removed = 1, removed_at = ?5
+                 WHERE hash = (
+                     SELECT hash
+                     FROM message_interactions
+                     WHERE discord_message_id = ?1
+                       AND react_emoji_id = ?2
+                       AND react_user_id = ?3
+                       AND is_super = ?4
+                       AND removed = 0
+                     ORDER BY rowid DESC
+                     LIMIT 1
+                 )",
+                rusqlite::params![message_id, emoji_id, user_id, is_super, removed_at],
             )?;
-            Ok(removed as u64)
+            Ok(changed as u64)
         }).await
     }
 
-    /// Returns the current reaction associations for a message.
+    /// Returns the complete reaction history for a message in insertion order.
     pub async fn interactions(&self, message_id: String) -> anyhow::Result<Vec<MessageInteractionRecord>> {
         self.with_connection(move |connection| {
             let mut statement = connection.prepare(
-                "SELECT hash, discord_message_id, react_emoji_id, timestamp,
-                        react_user_id, is_super, is_like
+                "SELECT hash, discord_message_id, react_emoji_id, message_timestamp,
+                        react_user_id, added_at, is_super, is_like, removed, removed_at
                  FROM message_interactions
                  WHERE discord_message_id = ?1
-                 ORDER BY timestamp ASC, rowid ASC"
+                 ORDER BY rowid ASC"
             )?;
             let rows = statement.query_map([&message_id], |row| {
                 Ok(MessageInteractionRecord {
                     hash: row.get(0)?,
                     discord_message_id: row.get(1)?,
                     react_emoji_id: row.get(2)?,
-                    timestamp: row.get(3)?,
+                    message_timestamp: row.get(3)?,
                     react_user_id: row.get(4)?,
-                    is_super: row.get(5)?,
-                    is_like: row.get(6)?,
+                    added_at: row.get(5)?,
+                    is_super: row.get(6)?,
+                    is_like: row.get(7)?,
+                    removed: row.get(8)?,
+                    removed_at: row.get(9)?,
                 })
             })?;
 
@@ -554,6 +583,7 @@ impl MessageDatabase {
         }).await
     }
 
+    /// Counts every reaction addition ever recorded for a message.
     pub async fn interaction_count(&self, message_id: String) -> anyhow::Result<u64> {
         self.with_connection(move |connection| {
             let count: i64 = connection.query_row(
@@ -589,13 +619,15 @@ fn revision_hash(message_id: &str, timestamp: &str, content: &str, original: boo
     format!("{:032x}", xxhash_rust::xxh3::xxh3_128(&bytes))
 }
 
-fn interaction_hash(interaction: &MessageInteractionInput) -> String {
+fn interaction_hash(interaction: &MessageInteractionInput, nonce: &str) -> String {
     let mut bytes = Vec::new();
     for part in [
         interaction.discord_message_id.as_bytes(),
         interaction.react_emoji_id.as_bytes(),
-        interaction.timestamp.as_bytes(),
+        interaction.message_timestamp.as_bytes(),
         interaction.react_user_id.as_bytes(),
+        interaction.added_at.as_deref().unwrap_or("<unknown>").as_bytes(),
+        nonce.as_bytes(),
     ] {
         bytes.extend_from_slice(&(part.len() as u64).to_be_bytes());
         bytes.extend_from_slice(part);
@@ -603,6 +635,110 @@ fn interaction_hash(interaction: &MessageInteractionInput) -> String {
     bytes.push(u8::from(interaction.is_super));
     bytes.push(u8::from(interaction.is_like));
     format!("{:032x}", xxhash_rust::xxh3::xxh3_128(&bytes))
+}
+
+fn initialize_message_interactions(
+    connection: &mut rusqlite::Connection,
+) -> anyhow::Result<()> {
+    let table_exists: bool = connection.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM sqlite_master
+            WHERE type = 'table' AND name = 'message_interactions'
+        )",
+        [],
+        |row| row.get(0),
+    )?;
+
+    if !table_exists {
+        let transaction =
+            connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        create_message_interactions_table(&transaction)?;
+        create_message_interaction_indexes(&transaction)?;
+        transaction.pragma_update(None, "user_version", 2)?;
+        transaction.commit()?;
+        return Ok(());
+    }
+
+    let columns = {
+        let mut statement = connection.prepare("PRAGMA table_info(message_interactions)")?;
+        let rows = statement.query_map([], |row| row.get::<_, String>(1))?;
+        let mut columns = std::collections::HashSet::new();
+        for column in rows {
+            columns.insert(column?);
+        }
+        columns
+    };
+
+    if !columns.contains("message_timestamp") {
+        // Version 1 stored one current-state row per identity. Preserve its
+        // deterministic hash and every existing field while translating the
+        // old message timestamp into message_timestamp. Addition time is
+        // unknown because Discord never supplied it in the old schema.
+        let transaction =
+            connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        transaction.execute_batch(
+            "ALTER TABLE message_interactions RENAME TO message_interactions_v1;"
+        )?;
+        create_message_interactions_table(&transaction)?;
+        transaction.execute_batch(
+            "INSERT INTO message_interactions (
+                hash, discord_message_id, react_emoji_id, message_timestamp,
+                react_user_id, added_at, is_super, is_like, removed, removed_at
+             )
+             SELECT hash, discord_message_id, react_emoji_id, timestamp,
+                    react_user_id, NULL, is_super, is_like, 0, NULL
+             FROM message_interactions_v1;
+             DROP TABLE message_interactions_v1;"
+        )?;
+        create_message_interaction_indexes(&transaction)?;
+        transaction.pragma_update(None, "user_version", 2)?;
+        transaction.commit()?;
+    } else {
+        create_message_interaction_indexes(connection)?;
+        connection.pragma_update(None, "user_version", 2)?;
+    }
+
+    Ok(())
+}
+
+fn create_message_interactions_table(
+    connection: &rusqlite::Connection,
+) -> anyhow::Result<()> {
+    connection.execute_batch(
+        "CREATE TABLE message_interactions (
+            hash TEXT PRIMARY KEY NOT NULL,
+            discord_message_id TEXT NOT NULL
+                REFERENCES message_metadata(discord_message_id) ON DELETE RESTRICT,
+            react_emoji_id TEXT NOT NULL,
+            message_timestamp TEXT NOT NULL,
+            react_user_id TEXT NOT NULL,
+            added_at TEXT,
+            is_super INTEGER NOT NULL CHECK (is_super IN (0, 1)),
+            is_like INTEGER NOT NULL CHECK (is_like IN (0, 1)),
+            removed INTEGER NOT NULL DEFAULT 0 CHECK (removed IN (0, 1)),
+            removed_at TEXT,
+            CHECK (
+                (removed = 0 AND removed_at IS NULL)
+                OR (removed = 1 AND removed_at IS NOT NULL)
+            )
+        );"
+    )?;
+    Ok(())
+}
+
+fn create_message_interaction_indexes(
+    connection: &rusqlite::Connection,
+) -> anyhow::Result<()> {
+    connection.execute_batch(
+        "CREATE INDEX IF NOT EXISTS message_interactions_message_timestamp
+             ON message_interactions (discord_message_id, message_timestamp DESC);
+         CREATE UNIQUE INDEX IF NOT EXISTS message_interactions_one_active
+             ON message_interactions (
+                 discord_message_id, react_emoji_id, react_user_id, is_super
+             )
+             WHERE removed = 0;"
+    )?;
+    Ok(())
 }
 
 fn insert_revision(
@@ -780,8 +916,7 @@ impl MessageIndexer {
         channel_id: serenity::all::GenericChannelId,
         guild_id: serenity::all::GuildId,
     ) -> anyhow::Result<u64> {
-        use serenity::all::{GetMessages, ReactionTypes};
-        use serenity::nonmax::NonMaxU8;
+        use serenity::all::GetMessages;
 
         let mut boundary = IndexBoundary::default();
         let mut before = None;
@@ -838,7 +973,7 @@ impl MessageIndexer {
 }
 
 
-/// Records the current user associations for every reaction on a fetched message.
+/// Records the active users in a historical reaction snapshot.
 async fn index_message_reactions(
     database: &MessageDatabase,
     http: &serenity::http::Http,
@@ -888,8 +1023,9 @@ async fn index_message_reactions(
                         .record_interaction(MessageInteractionInput {
                             discord_message_id: message.id.to_string(),
                             react_emoji_id: emoji.clone(),
-                            timestamp: message.timestamp.to_string(),
+                            message_timestamp: message.timestamp.to_string(),
                             react_user_id: user.id.to_string(),
+                            added_at: None,
                             is_super: reaction_type == ReactionTypes::Burst,
                             is_like,
                         })

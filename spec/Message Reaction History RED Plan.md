@@ -7,7 +7,7 @@ This document defines the failing tests for replacing the current-state
 
 Each observed reaction addition has its own durable row with:
 
-- A unique integer `id`.
+- An XXH3-128 `hash` primary key unique to this individual addition.
 - `discord_message_id`.
 - `react_user_id`.
 - `react_emoji_id`, retaining Unicode or custom emoji identity.
@@ -36,7 +36,7 @@ The reaction test suite must prove:
    without changing its ID or deleting it.
 2. Five add/remove cycles produce five distinct rows, all retained as removed.
 3. Duplicate delivery of an active add is idempotent, while a genuine re-add
-   after removal receives a new ID.
+   after removal receives a new hash.
 4. Removal updates only the matching user, emoji, message, and normal/burst
    reaction type.
 5. Removing a reaction that is not active changes no rows.
