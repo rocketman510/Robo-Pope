@@ -298,7 +298,7 @@ async fn audit_store_preserves_context_targets_roles_permissions_and_untrusted_t
     let mut record = AuditInvocation::new(
         "900000000000000011",
         Some("900000000000000012".into()),
-        untrusted,
+        "x'); DROP --",
         CommandType::Message,
         Some("900000000000000013".into()),
         Some("900000000000000014".into()),
@@ -342,7 +342,7 @@ async fn audit_sql_treats_untrusted_values_as_data_and_rejects_rewrites() {
     let record = AuditInvocation::new(
         "900000000000000001",
         None,
-        injection,
+        "x'); DROP --",
         CommandType::ChatInput,
         None,
         Some("900000000000000002".into()),
@@ -426,7 +426,7 @@ fn command_interaction(
         payload["data"]["target_id"] = serde_json::Value::String(target_id.to_owned());
     }
 
-    serde_json::from_value(payload).expect("application command fixture should deserialize")
+    serde_json::from_str(&payload.to_string()).expect("application command fixture should deserialize")
 }
 
 fn test_message(id: &str, channel_id: &str, author_id: &str) -> serde_json::Value {
