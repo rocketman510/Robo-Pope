@@ -133,3 +133,12 @@ Selection is an enum with Strings, Users, Roles, Mentionables, and Channels vari
 The router identifies which registered execution was invoked. It does not determine whether the interacting user is allowed to perform the action.
 
 Check user identity, guild membership, role permissions, resource ownership, and any application-specific policy before mutating data. A custom ID or a successful route lookup is not proof of authorization.
+
+
+## Application-command callbacks
+
+The same Ctx response methods are available to slash, user context-menu, and message context-menu callbacks. A command can send its initial response with reply or defer, then use the corresponding follow-up methods.
+
+For slash commands, on_execute receives only Ctx when no option data is needed. on_execute_with_input receives Ctx and a typed CommandInput. Context-menu callbacks receive Ctx and their selected CommandUserTarget or CommandMessageTarget.
+
+edit_message remains restricted to component interactions because an application command does not originate from a component message. See Application commands for builders, option trees, scope synchronization, and audit storage.

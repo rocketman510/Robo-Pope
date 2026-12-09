@@ -1,4 +1,6 @@
 //! App ownership, typed host database, persistent routing, and interaction routing.
+pub mod command;
+pub mod command_audit;
 pub mod context;
 pub mod database;
 pub mod error;
@@ -23,6 +25,8 @@ use executions::ExecutionRegistry;
 pub use anyhow::{Context, Error, Result};
 pub use context::{Ctx, RenderCtx};
 pub use database::Database;
+pub use command::{ChatInputCommand, CommandChoiceValue, CommandInput, CommandMessageTarget, CommandOption, CommandOptionKind, CommandRegistry, CommandScope, CommandScopeSyncResult, CommandSyncReport, CommandSyncTransport, CommandUserTarget, MessageCommand, RegisteredCommand, SerenityCommandSyncTransport, UserCommand};
+pub use command_audit::{AuditInvocation, AuditOutcome, CommandAuditStore, CommandExecutionStatus, SqliteAuditStore};
 
 /// A boxed Send future used by asynchronous callback and Store interfaces.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -38,6 +42,10 @@ pub struct App<D = Arc<()>> {
     pub pages: PageRegistry<D>,
     /// Registry of immutable Modal definitions.
     pub modals: ModalRegistry<D>,
+    /// Registry of immutable Discord application-command definitions.
+    pub commands: CommandRegistry<D>,
+    /// Optional durable audit store. Command dispatch refuses to execute without one.
+    pub(crate) audit_store: Option<Arc<dyn CommandAuditStore>>,
     pub(crate) http: Arc<Http>,
     pub(crate) router: InteractionRouter,
     pub(crate) executions: ExecutionRegistry<D>,
@@ -51,6 +59,8 @@ impl<D: Clone> Clone for App<D> {
             store: self.store.clone(),
             pages: self.pages.clone(),
             modals: self.modals.clone(),
+            commands: self.commands.clone(),
+            audit_store: self.audit_store.clone(),
             http: self.http.clone(),
             router: self.router.clone(),
             executions: self.executions.clone(),
@@ -67,6 +77,8 @@ impl<D> App<D> {
             store,
             pages: PageRegistry::<D>::new(),
             modals: ModalRegistry::<D>::new(),
+            commands: CommandRegistry::<D>::new(),
+            audit_store: None,
             http,
             router: InteractionRouter::default(),
             executions: ExecutionRegistry::default(),
@@ -89,6 +101,63 @@ impl<D> App<D> {
 
     /// Borrows the Store used for persisted interaction execution records.
     pub fn store(&self) -> &dyn Store { self.store.as_ref() }
+
+    /// Configures the durable database used to audit every command invocation.
+    pub fn with_audit_store(mut self, store: Arc<dyn CommandAuditStore>) -> Self {
+        self.audit_store = Some(store);
+        self
+    }
+
+    /// Creates a builder for a Discord CHAT_INPUT command.
+    pub fn chat_input_command(&self, name: impl Into<String>) -> ChatInputCommand<D> {
+        ChatInputCommand::new(name)
+    }
+
+    /// Creates a builder for a Discord USER context-menu command.
+    pub fn user_command(&self, name: impl Into<String>) -> UserCommand<D> {
+        UserCommand::new(name)
+    }
+
+    /// Creates a builder for a Discord MESSAGE context-menu command.
+    pub fn message_command(&self, name: impl Into<String>) -> MessageCommand<D> {
+        MessageCommand::new(name)
+    }
+
+    /// Declares a command scope as owned, including an empty scope used to remove stale commands.
+    pub fn manage_command_scope(&self, scope: command::CommandScope) -> anyhow::Result<()> {
+        self.commands.manage_scope(scope)
+    }
+
+    /// Bulk-overwrites all command scopes owned by this App.
+    ///
+    /// This operation can remove remote commands not registered in this App. Only manage
+    /// scopes whose full command collection is owned by Robo-Pope.
+    pub async fn sync_commands(&self) -> anyhow::Result<command::CommandSyncReport>
+    where
+        D: Clone + Send + Sync + 'static,
+    {
+        command::sync_commands(self).await
+    }
+
+    /// Testable equivalent of `sync_commands`, using a supplied transport boundary.
+    pub async fn sync_commands_with_transport<T: command::CommandSyncTransport>(
+        &self,
+        transport: &T,
+    ) -> anyhow::Result<command::CommandSyncReport>
+    where
+        D: Clone + Send + Sync + 'static,
+    {
+        command::sync_commands_with_transport(self, transport).await
+    }
+    /// Removes a local command definition while retaining ownership of its scope.
+    pub fn unregister_command(
+        &self,
+        kind: serenity::all::CommandType,
+        name: &str,
+        scope: command::CommandScope,
+    ) -> anyhow::Result<bool> {
+        self.commands.unregister(kind, name, scope)
+    }
 }
 
 impl<D: Clone> App<D> {

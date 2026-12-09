@@ -15,6 +15,8 @@
 //! - [`page::Modal`] and [`page::RegisteredModal`] define and render forms.
 //! - [`app::RenderCtx`] is supplied to dynamic render-time values and Frames.
 //! - [`app::Ctx`] is supplied to interactive execution callbacks.
+//! - `app::command` defines Discord slash, user context-menu, and message context-menu commands.
+//! - `app::command_audit` stores durable command invocation outcomes in a separate SQLite database.
 //! - [`app::store::Store`] persists routing records. Callback closures remain
 //!   in the running process and are not serialized into the Store.
 //!
@@ -108,6 +110,16 @@
 //! The two primary public modules are [`app`] and [`page`].
 pub mod app;
 pub mod page;
+
+pub use app::command::{
+    ChatInputCommand, CommandChoiceValue, CommandInput, CommandMessageTarget, CommandOption,
+    CommandOptionKind, CommandRegistry, CommandScope, CommandScopeSyncResult, CommandSyncReport,
+    CommandSyncTransport, CommandUserTarget, MessageCommand, RegisteredCommand,
+    SerenityCommandSyncTransport, UserCommand,
+};
+pub use app::command_audit::{
+    AuditInvocation, AuditOutcome, CommandAuditStore, CommandExecutionStatus, SqliteAuditStore,
+};
 
 #[cfg(test)]
 mod tests;

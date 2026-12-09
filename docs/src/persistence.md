@@ -106,3 +106,24 @@ Changing a definition ID or execution ID changes the routing identity. Changing 
 Successful routing only proves that the custom ID resolved to a registered execution. It does not prove that the user is allowed to invoke the action. Enforce authorization in the callback.
 
 The Store trait exposes remove for explicit record cleanup. The application should decide when old messages and their records can be retired. Do not assume that callback closures are stored alongside records or that deleting a Discord message automatically cleans the Store.
+
+
+## Command invocation audit
+
+Command audit history has its own CommandAuditStore interface and SQLite implementation. It is deliberately separate from the component/modal routing Store and the rebuildable message-history database.
+
+Configure the audit store on the App before dispatching application commands:
+
+~~~rust
+let audit = Arc::new(
+    SqliteAuditStore::open(".robo-pope/command-audit.sqlite").await?
+);
+let app = App::new(http, database, routing_store)
+    .with_audit_store(audit);
+~~~
+
+Each incoming command creates a pending invocation row before its callback can execute. The row preserves the interaction and application-command IDs, command identity and type, guild/channel/actor IDs, invocation time, option JSON, context-menu target IDs, actor role IDs, available permissions, and final execution outcome.
+
+A pending row is intentionally retained when the process terminates before the callback outcome is persisted. Duplicate interaction IDs do not overwrite existing invocation facts, and a final outcome can only be recorded once. Removing or rebuilding the message-history database does not remove the separate audit database.
+
+The audit database is an administrative record, not a replacement for message history. A message context-menu invocation stores the selected message ID and author/channel identity; the message indexer remains responsible for content, revisions, deletion state, and reaction history.

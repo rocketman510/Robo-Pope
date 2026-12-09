@@ -1,8 +1,8 @@
 # Command API and Audit System: Implementation Plan
 
-**Status:** Specification and plan only. No production implementation is authorized by this document.
+**Status:** Implemented on `feature/command-api`. See §16 for delivered phases, verification evidence, and explicit deferrals.
 
-**Target branch:** feature/message-indexer
+**Target branch:** feature/command-api
 
 **Primary goal:** Add a first-class Discord application-command system to Robo-Pope that makes it straightforward to define, register, synchronize, dispatch, and audit slash commands and context-menu commands. The design must preserve Discord's actual command model, fit the existing App, Page, Modal, registry, and Ctx architecture, and provide a durable foundation for future moderation features without prematurely implementing a guild-specific authorization system or database-defined custom commands.
 
@@ -788,4 +788,89 @@ The work is complete only when:
 - Existing tests, documentation builds, and relevant live integration tests pass.
 - The final review explicitly compares the delivered behavior with the original goal and reports any remaining limitations.
 
-**This document is a plan, not authorization to begin implementation. The next authorized step is to review and approve this specification.**
+**Implementation authorization:** The user explicitly authorized implementation of this plan on `feature/command-api`. The implementation and review record below supersedes the original planning-only status.
+
+
+---
+
+## 16. Implementation completion record
+
+This record describes the implementation delivered on `feature/command-api`. The original goal and constraints above remain authoritative.
+
+### 16.1 Green phase disposition
+
+| Phase | Status | Delivered behavior |
+|---|---|---|
+| Green 1: command primitives | Complete | Separate chat-input, user-context, and message-context builders; common metadata; typed option trees; local validation; public crate exports. |
+| Green 2: registry | Complete | App-owned registry; consuming registration; immutable registered handles; uniqueness by command type, name, and scope; read-only snapshots; managed scopes retained after unregister. |
+| Green 3: Discord payload conversion | Complete | Serenity command builders receive command types, localizations, permissions, contexts, installation types, NSFW state, and supported slash-option metadata. Context-menu definitions do not receive slash-only fields. |
+| Green 4: scoped bulk synchronization | Complete | One sync entry point groups all registered command types by their own scopes, includes explicitly managed empty scopes, sends one bulk overwrite per scope, and reports each scope's result independently. |
+| Green 5: typed interaction dispatch | Complete for ordinary execution | Chat-input, user, and message commands route to typed callbacks through App's central interaction dispatcher. Page/Modal routing remains in place. |
+| Green 6: audit storage | Complete | Dedicated SQLite audit store, separate from message history and component/modal routing persistence; parameterized SQL; durable invocation identity and immutable target facts. |
+| Green 7: automatic audit integration | Complete | Pending invocation is committed before callback execution; callback result is finalized afterward; audit insertion failure blocks callback execution; finalization failure is surfaced while preserving the pending invocation. |
+| Green 8: security hardening | Complete for the reviewed attack surface | Runtime option/type/bounds/choice checks; resolved-entity and channel-type validation; command-scope isolation; snowflake validation; duplicate interaction protection; SQL parameterization and adversarial regression coverage. |
+
+### 16.2 Implementation details confirmed during review
+
+- Command identity is the tuple of Discord command type, name, and registration scope. A guild invocation is looked up using the guild in which the interaction occurred, then falls back to a global definition. It never searches another guild. This deliberately uses the interaction's guild ID rather than Serenity's command-registration guild ID.
+- Synchronization captures command definitions and managed scopes under one registry read lock. This avoids combining definitions and ownership information from different registry states during concurrent registration.
+- A failed bulk overwrite is recorded in that scope's result, and synchronization still attempts unrelated scopes. The caller can inspect each error or use `all_succeeded()`.
+- The dispatcher verifies received option names and types against the registered tree, checks required values and supported constraints, rejects unresolved entity references, and checks a resolved channel's actual type against the option's configured channel types.
+- Context-menu targets are resolved by Serenity using the submitted target ID. The framework exposes the selected message's ID, channel ID, guild ID, and author ID, and persists the immutable message identity in the invocation record.
+- The audit database is separate from the rebuildable message database. The regression suite removes the message database and reopens the audit database to prove the invocation remains available.
+- The audit store uses an interaction-ID primary key, parameterized SQL, a pending/succeeded/failed state, and guarded completion updates. Duplicate interaction IDs cannot overwrite the original invocation. Error classification does not persist callback error text that could contain sensitive runtime details.
+- A failed initial audit write prevents the command callback. A failed completion write is surfaced and leaves the initial record pending for recovery/review.
+- The command guide is linked from the mdBook table of contents and documents builder usage, audit setup, per-command scopes, bulk-overwrite ownership, option validation, response behavior, and known deferrals.
+
+### 16.3 Retained regression and adversarial coverage
+
+The command API tests exercise all three command types, typed slash input, nested subcommands, metadata/option validation, registry uniqueness, local registration, mixed-type synchronization, empty managed scopes, partial synchronization failure, target identity, and audit lifecycle.
+
+Additional adversarial cases cover SQL-injection-shaped option/error data, duplicate and conflicting audit writes, malformed or mismatched option values, missing required options, unresolved and forged context-menu targets, cross-guild dispatch, disallowed resolved channel types, concurrent duplicate interactions, audit insertion failure, audit completion failure, and audit isolation from message-history deletion.
+
+The HTTP-context tests also verify that `Ctx::reply()` from a command interaction uses the Discord command callback endpoint. Existing Page, Modal, and message-indexer tests remain part of the repository's normal test workflow.
+
+### 16.4 Blue-phase findings and fixes
+
+The separate review identified and corrected these demonstrated defects:
+
+1. The interaction's registration guild was being used as the dispatch guild. Global commands invoked in guilds could consequently fail lookup. Dispatch now uses the invoking guild and falls back to global only after an exact guild lookup misses.
+2. Serenity's current channel ID type is `GenericChannelId`, not `ChannelId`; command target and context handling now use the correct type at the boundary.
+3. Resolved Serenity command data does not implement `PartialEq`; the public command input type no longer derives that unsupported trait.
+4. Runtime command validation did not originally recheck the declared channel-type restriction against the actual resolved channel. That check is now performed before the callback.
+5. The registry's definition and managed-scope snapshots could previously be taken under separate locks. They are now captured atomically for synchronization.
+6. Audit snowflake validation now checks the unsigned 64-bit Discord ID domain rather than accepting arbitrary longer decimal strings.
+
+These fixes are retained as code and test changes. SQL statements were manually reviewed and use parameter binding for values; user-controlled strings are not used to select tables or construct SQL fragments.
+
+### 16.5 Explicit deferrals and limitations
+
+These items remain outside the first end-to-end milestone, consistent with the plan's stated non-goals or staged requirements:
+
+- Autocomplete option definitions can be published, but autocomplete callbacks are not implemented. An autocomplete interaction is rejected by the ordinary execution router rather than accidentally invoking a command's normal callback. The plan explicitly allows autocomplete execution to follow the initial ordinary-command milestone.
+- Moderation action records, authorization policy engines, database-defined custom commands, Discord Activity entry-point commands, and incremental remote command create/edit/delete operations are not implemented.
+- The demo keeps live/history message-indexing behavior separate from command audit storage. A reusable Gateway message-indexer integration/refactor remains a separate project; this command milestone does not duplicate message history or change its event processing.
+- Synchronization uses the production Serenity HTTP transport and a mock transport for deterministic tests. The automated test suite does not make destructive live bulk-overwrite requests against a real Discord application. Operators must own the complete remote command collection for every scope they synchronize.
+
+### 16.6 Goal verification
+
+1. **All three command types:** Yes. Separate typed builders and callbacks are registered and dispatched.
+2. **Slash-only features:** Yes. Context-menu builders do not expose slash descriptions/options; validation rejects incompatible definitions.
+3. **Different scopes in one App:** Yes. Global and multiple guild scopes coexist in the registry.
+4. **One sync operation by per-command scope:** Yes. The sync operation groups all command types, uses each definition's scope, and reports results per scope.
+5. **Local registration:** Yes. Registration only validates and updates the in-memory registry; it does not call Discord.
+6. **All command types and empty scopes:** Yes. Mixed-type payloads are tested, and managed empty scopes are submitted as empty arrays for stale-command cleanup.
+7. **Typed callbacks:** Yes for ordinary slash, user, and message command execution.
+8. **Selected message identity:** Yes. Message ID, channel ID, guild ID, and author ID are exposed and the relevant immutable IDs are audited.
+9. **Audit before callback:** Yes. The pending audit insert completes before handler execution, and an insert failure blocks the callback.
+10. **Failures and interruption:** Yes. Callback failure is recorded; a process interruption or failed finalization leaves a pending row; a completion-write failure is surfaced.
+11. **Message-history independence:** Yes. Audit uses a separate database and a regression test proves it survives message DB removal.
+12. **Existing framework behavior:** Page/Modal response routing and message-indexer behavior remain separate; the full repository workflow includes their regression suites.
+
+### 16.7 Verification status
+
+The branch's GitHub Actions workflow runs `cargo test --all-targets`, Rust documentation tests, API documentation generation, and the mdBook build. A complete successful run was observed at commit `c77616a85a1c44011f857d36619cd1bf0592d822`: **236 tests passed**, including all-target tests and integration tests; Rust documentation tests, API documentation generation, and the mdBook user-guide build also succeeded.
+
+The later specification-record commit `7581d661a0471c6dd4714de677a9dd7623812cba` changed only this plan document; it did not change executable source, tests, or the mdBook guide. A workflow for that documentation-only update was started and should be checked before merging.
+
+**Overall disposition:** The ordinary command API and durable audit milestone is implemented. Autocomplete callback execution and the separately listed future systems remain explicit deferrals, not hidden claims of completion.
