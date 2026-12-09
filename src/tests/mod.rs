@@ -22,3 +22,4 @@ mod message_reaction_history;
 mod store;
 mod validation;
 mod support;
+mod command_api;
