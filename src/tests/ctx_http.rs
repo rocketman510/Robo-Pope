@@ -3,6 +3,7 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
+use serenity::all::Interaction;
 use crate::app::{App, Ctx};
 use crate::app::store::{derive_custom_id, MemoryStore, Store};
 use crate::page::{Button, ButtonStyle, Modal, ModalSubmission, Page, TextInputStyle};
