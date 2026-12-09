@@ -286,3 +286,59 @@ async fn locally_rejected_edit_message_does_not_consume_modal_initial_response()
     assert_eq!(payload["type"], 4);
     assert_eq!(payload["data"]["content"], "valid fallback response");
 }
+
+
+fn command_interaction() -> Interaction {
+    serde_json::from_str(r#"{
+        "type": 2,
+        "id": "9003",
+        "application_id": "200",
+        "token": "command-response-token",
+        "version": 1,
+        "app_permissions": "0",
+        "locale": "en-US",
+        "guild_locale": "en-US",
+        "entitlements": [],
+        "attachment_size_limit": 10485760,
+        "guild_id": "900",
+        "channel": {
+            "id": "300",
+            "type": 0,
+            "guild_id": "900",
+            "name": "test-channel"
+        },
+        "channel_id": "300",
+        "user": {
+            "id": "400",
+            "username": "tester",
+            "discriminator": "0",
+            "global_name": null,
+            "avatar": null
+        },
+        "data": {
+            "id": "8003",
+            "name": "test-command",
+            "type": 1,
+            "options": []
+        }
+    }"#).expect("command interaction fixture must deserialize")
+}
+
+#[tokio::test]
+async fn command_context_reply_uses_the_command_interaction_response_endpoint() {
+    let (app, server) = setup(1, None).await;
+    let ctx = Ctx::new(app.clone(), Arc::new(command_interaction()), None);
+
+    ctx.reply("command response").await.unwrap();
+
+    let requests = server.await.unwrap();
+    assert_eq!(requests.len(), 1);
+    let request = &requests[0];
+    assert!(request.lines().next().unwrap().contains(
+        "POST /api/v10/interactions/9003/command-response-token/callback"
+    ));
+    let body = request.split_once("\r\n\r\n").unwrap().1;
+    let payload: serde_json::Value = serde_json::from_str(body).unwrap();
+    assert_eq!(payload["type"], 4);
+    assert_eq!(payload["data"]["content"], "command response");
+}
