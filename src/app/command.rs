@@ -139,6 +139,20 @@ impl CommandOption {
         self.choice_names.push((name.into(), localizations));
         self.choices.push(CommandChoiceValue::String(value.into())); self
     }
+    pub fn add_integer_choice_localized(
+        mut self, name: impl Into<String>, value: i64,
+        localizations: HashMap<String, String>,
+    ) -> Self {
+        self.choice_names.push((name.into(), localizations));
+        self.choices.push(CommandChoiceValue::Integer(value)); self
+    }
+    pub fn add_number_choice_localized(
+        mut self, name: impl Into<String>, value: f64,
+        localizations: HashMap<String, String>,
+    ) -> Self {
+        self.choice_names.push((name.into(), localizations));
+        self.choices.push(CommandChoiceValue::Number(value)); self
+    }
     pub fn name_localized(mut self, locale: impl Into<String>, value: impl Into<String>) -> Self {
         self.name_localizations.insert(locale.into(), value.into()); self
     }
@@ -224,12 +238,34 @@ impl CommandOption {
             }
             for choice in &self.choices {
                 match (self.kind, choice) {
-                    (CommandOptionKind::String, CommandChoiceValue::String(value)) =>
-                        anyhow::ensure!(value.chars().count() <= 100, "String choice value exceeds 100 characters"),
-                    (CommandOptionKind::Integer, CommandChoiceValue::Integer(value)) =>
-                        anyhow::ensure!(value.unsigned_abs() <= (1_u64 << 53), "Integer choice exceeds Discord's safe integer range"),
-                    (CommandOptionKind::Number, CommandChoiceValue::Number(value)) =>
-                        anyhow::ensure!(value.is_finite(), "Number choices must be finite"),
+                    (CommandOptionKind::String, CommandChoiceValue::String(value)) => {
+                        let length = value.chars().count();
+                        anyhow::ensure!(length <= 100, "String choice value exceeds 100 characters");
+                        if let Some(min) = self.min_length {
+                            anyhow::ensure!(length >= min as usize, "String choice value is shorter than the option minimum");
+                        }
+                        if let Some(max) = self.max_length {
+                            anyhow::ensure!(length <= max as usize, "String choice value exceeds the option maximum");
+                        }
+                    }
+                    (CommandOptionKind::Integer, CommandChoiceValue::Integer(value)) => {
+                        anyhow::ensure!(value.unsigned_abs() <= (1_u64 << 53), "Integer choice exceeds Discord's safe integer range");
+                        if let Some(min) = self.min_integer {
+                            anyhow::ensure!(*value >= min, "Integer choice is below the option minimum");
+                        }
+                        if let Some(max) = self.max_integer {
+                            anyhow::ensure!(*value <= max, "Integer choice exceeds the option maximum");
+                        }
+                    }
+                    (CommandOptionKind::Number, CommandChoiceValue::Number(value)) => {
+                        anyhow::ensure!(value.is_finite(), "Number choices must be finite");
+                        if let Some(min) = self.min_number {
+                            anyhow::ensure!(*value >= min, "Number choice is below the option minimum");
+                        }
+                        if let Some(max) = self.max_number {
+                            anyhow::ensure!(*value <= max, "Number choice exceeds the option maximum");
+                        }
+                    }
                     _ => anyhow::bail!("Choice value type does not match the declared option type"),
                 }
             }
@@ -600,6 +636,20 @@ impl<D> CommandRegistry<D> {
             .map_err(|_| anyhow::anyhow!("Command registry lock was poisoned"))?;
         Ok(state.managed_scopes.clone())
     }
+    /// Captures command definitions and managed scopes under one read lock.
+    ///
+    /// This prevents synchronization from combining definitions from one registry
+    /// state with an ownership set from a different state during concurrent writes.
+    fn synchronization_snapshot(
+        &self,
+    ) -> anyhow::Result<(Vec<Arc<CommandDefinition<D>>>, HashSet<CommandScope>)> {
+        let state = self.state.read()
+            .map_err(|_| anyhow::anyhow!("Command registry lock was poisoned"))?;
+        Ok((
+            state.definitions.values().cloned().collect(),
+            state.managed_scopes.clone(),
+        ))
+    }
     /// Marks a scope as owned even when it has no local definitions.
     pub fn manage_scope(&self, scope: CommandScope) -> anyhow::Result<()> {
         self.state.write()
@@ -907,14 +957,14 @@ where
     D: Clone + Send + Sync + 'static,
     T: CommandSyncTransport,
 {
-    let definitions = app.commands.snapshot()?;
+    let (definitions, managed_scopes) = app.commands.synchronization_snapshot()?;
     let mut grouped: HashMap<CommandScope, Vec<Arc<CommandDefinition<D>>>> = HashMap::new();
-    for registered in definitions {
-        grouped.entry(registered.definition.metadata.scope)
+    for definition in definitions {
+        grouped.entry(definition.metadata.scope)
             .or_default()
-            .push(registered.definition);
+            .push(definition);
     }
-    for scope in app.commands.managed_scopes()? {
+    for scope in managed_scopes {
         grouped.entry(scope).or_default();
     }
     let mut scopes: Vec<_> = grouped.into_iter().collect();
