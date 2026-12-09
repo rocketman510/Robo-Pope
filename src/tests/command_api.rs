@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use serenity::all::{CommandType, CreateCommand, GuildId};
@@ -8,6 +8,7 @@ use crate::app::command::{
     CommandAuditStore, CommandExecutionStatus, CommandSyncTransport, SqliteAuditStore,
 };
 use crate::app::context::Ctx;
+use crate::app::message_indexer::{MessageDatabase, MessageInput};
 use crate::app::BoxFuture;
 use crate::tests::support;
 
@@ -881,4 +882,115 @@ async fn concurrent_duplicate_interactions_execute_at_most_once() {
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
     let stored = audit.find_invocation("900000000000000112").await.unwrap().unwrap();
     assert_eq!(stored.status, CommandExecutionStatus::Succeeded);
+}
+
+
+#[test]
+fn localized_numeric_choices_and_choice_bounds_are_validated() {
+    let app = support::app();
+
+    let out_of_bounds = app.chat_input_command("bad-choice")
+        .description("Rejects a choice outside the option bounds.")
+        .add_option(
+            CommandOption::new(CommandOptionKind::Integer, "count", "A bounded count.")
+                .min_integer(1)
+                .max_integer(10)
+                .add_integer_choice("Too high", 11),
+        )
+        .register(&app);
+    assert!(out_of_bounds.is_err());
+
+    let localized_integer = CommandOption::new(
+        CommandOptionKind::Integer, "count", "A localized count."
+    )
+    .min_integer(1)
+    .max_integer(10)
+    .add_integer_choice_localized(
+        "One",
+        1,
+        HashMap::from([("fr".to_owned(), "Un".to_owned())]),
+    );
+    let localized_number = CommandOption::new(
+        CommandOptionKind::Number, "ratio", "A localized ratio."
+    )
+    .min_number(0.0)
+    .max_number(1.0)
+    .add_number_choice_localized(
+        "Half",
+        0.5,
+        HashMap::from([("fr".to_owned(), "Moitié".to_owned())]),
+    );
+
+    let registered = app.chat_input_command("valid-choices")
+        .description("Uses localized choices.")
+        .add_option(localized_integer)
+        .add_option(localized_number)
+        .register(&app)
+        .unwrap();
+    assert_eq!(registered.options().len(), 2);
+}
+
+static TEMP_DATABASE_ID: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
+
+fn temporary_database_path(label: &str) -> std::path::PathBuf {
+    let id = TEMP_DATABASE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    std::env::temp_dir().join(format!(
+        "robo-pope-command-api-{label}-{}-{id}.sqlite",
+        std::process::id()
+    ))
+}
+
+#[tokio::test]
+async fn audit_history_survives_rebuilding_the_separate_message_database() {
+    let message_path = temporary_database_path("messages");
+    let audit_path = temporary_database_path("audit");
+
+    let messages = MessageDatabase::open(&message_path).unwrap();
+    messages.ingest_batch(vec![MessageInput {
+        discord_message_id: "900000000000000201".to_owned(),
+        guild_id: Some("900000000000000202".to_owned()),
+        channel_id: "900000000000000203".to_owned(),
+        timestamp: "2026-12-08T12:00:00Z".to_owned(),
+        author_id: "900000000000000204".to_owned(),
+        author_nickname_at_time_of_send: None,
+        author_username_at_time_of_send: "author".to_owned(),
+        reply_to_id: None,
+        bot: false,
+        content: "message content".to_owned(),
+    }]).await.unwrap();
+
+    let audit = SqliteAuditStore::open(&audit_path).await.unwrap();
+    let record = AuditInvocation::new(
+        "900000000000000205",
+        Some("900000000000000206".to_owned()),
+        "review-message",
+        CommandType::Message,
+        Some("900000000000000202".to_owned()),
+        Some("900000000000000203".to_owned()),
+        "900000000000000207",
+        "2026-12-08T12:00:00Z",
+        "[]",
+    )
+    .with_targets(
+        None,
+        Some("900000000000000201".to_owned()),
+        Some("900000000000000203".to_owned()),
+        Some("900000000000000204".to_owned()),
+    );
+    audit.begin_invocation(record.clone()).await.unwrap();
+
+    drop(audit);
+    drop(messages);
+    std::fs::remove_file(&message_path).unwrap();
+
+    let reopened_audit = SqliteAuditStore::open(&audit_path).await.unwrap();
+    let stored = reopened_audit.find_invocation(&record.interaction_id).await.unwrap().unwrap();
+    assert_eq!(stored.target_message_id.as_deref(), Some("900000000000000201"));
+    assert_eq!(stored.status, CommandExecutionStatus::Pending);
+
+    drop(reopened_audit);
+    let _ = std::fs::remove_file(&audit_path);
+    let _ = std::fs::remove_file(format!("{}-wal", audit_path.display()));
+    let _ = std::fs::remove_file(format!("{}-shm", audit_path.display()));
 }
