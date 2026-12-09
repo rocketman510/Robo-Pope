@@ -16,6 +16,7 @@
   - [Inputs and configuration](modals/inputs.md)
   - [Reading submissions](modals/submissions.md)
 - [Interaction contexts](interactions.md)
+- [Application commands](commands.md)
 - [Persistence and routing](persistence.md)
 - [Reference](reference/README.md)
   - [Validation and limits](reference/limits.md)

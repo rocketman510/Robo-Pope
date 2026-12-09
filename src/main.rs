@@ -20,7 +20,7 @@ use robo_pope::{
     app::{
         message_indexer::{message_to_input, MessageDatabase, MessageIndexer, MessageInteractionInput},
         store::{SqliteStore, Store},
-        App, Ctx, RenderCtx,
+        App, Ctx, RenderCtx, SqliteAuditStore,
     },
     page::{
         Button, ButtonStyle, Container, Element, LinkButton, MediaGallery, Modal,
@@ -488,7 +488,8 @@ async fn main() -> anyhow::Result<()> {
     };
     let store: Arc<dyn Store> =
         Arc::new(SqliteStore::open(".robo-pope/routing.sqlite").await?);
-    let app = App::new(http, database, store);
+    let audit_store = Arc::new(SqliteAuditStore::open(".robo-pope/command-audit.sqlite").await?);
+    let app = App::new(http, database, store).with_audit_store(audit_store);
 
     register_demo_page(&app)?;
     register_demo_modal(&app)?;

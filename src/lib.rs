@@ -113,7 +113,7 @@ pub mod page;
 
 pub use app::command::{
     ChatInputCommand, CommandInput, CommandMessageTarget, CommandOption, CommandOptionKind,
-    CommandScope, CommandSyncReport, MessageCommand, RegisteredCommand, UserCommand,
+    CommandRegistry, CommandScope, CommandSyncReport, CommandSyncTransport, MessageCommand, RegisteredCommand, SerenityCommandSyncTransport, UserCommand,
 };
 pub use app::command_audit::{
     AuditInvocation, AuditOutcome, CommandAuditStore, CommandExecutionStatus, SqliteAuditStore,

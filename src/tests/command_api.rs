@@ -1,12 +1,14 @@
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex};
 
-use serenity::all::{CommandType, GuildId};
+use serenity::all::{CommandType, CreateCommand, GuildId};
 
 use crate::app::command::{
     AuditInvocation, AuditOutcome, CommandOption, CommandOptionKind, CommandScope,
-    CommandExecutionStatus, SqliteAuditStore,
+    CommandExecutionStatus, CommandSyncTransport, SqliteAuditStore,
 };
 use crate::app::context::Ctx;
+use crate::app::BoxFuture;
 use crate::tests::support;
 
 #[test]
@@ -17,7 +19,7 @@ fn registers_each_native_command_type_locally() {
         .chat_input_command("ping")
         .description("Replies with pong.")
         .scope(CommandScope::Global)
-        .on_execute(|_ctx: Ctx<Arc<()>>, _input| async { Ok(()) })
+        .on_execute(|_ctx: Ctx<Arc<()>>| async { Ok(()) })
         .register(&app)
         .unwrap();
 
@@ -163,6 +165,108 @@ fn option_trees_support_nested_subcommands() {
     assert_eq!(registered.options().len(), 1);
 }
 
+#[derive(Debug)]
+struct SyncCall {
+    guild_id: Option<GuildId>,
+    commands: Vec<serde_json::Value>,
+}
+
+#[derive(Default)]
+struct RecordingTransport {
+    calls: Mutex<Vec<SyncCall>>,
+    failing_guilds: HashSet<u64>,
+}
+
+impl CommandSyncTransport for RecordingTransport {
+    fn bulk_overwrite_global<'a>(
+        &'a self,
+        commands: Vec<CreateCommand<'static>>,
+    ) -> BoxFuture<'a, anyhow::Result<()>> {
+        let serialized = serde_json::to_value(commands).unwrap();
+        let commands = serialized.as_array().unwrap().clone();
+        self.calls.lock().unwrap().push(SyncCall { guild_id: None, commands });
+        Box::pin(async { Ok(()) })
+    }
+
+    fn bulk_overwrite_guild<'a>(
+        &'a self,
+        guild_id: GuildId,
+        commands: Vec<CreateCommand<'static>>,
+    ) -> BoxFuture<'a, anyhow::Result<()>> {
+        let serialized = serde_json::to_value(commands).unwrap();
+        let commands = serialized.as_array().unwrap().clone();
+        self.calls.lock().unwrap().push(SyncCall { guild_id: Some(guild_id), commands });
+        let fails = self.failing_guilds.contains(&guild_id.get());
+        Box::pin(async move {
+            if fails { Err(anyhow::anyhow!("simulated guild overwrite failure")) } else { Ok(()) }
+        })
+    }
+}
+
+#[test]
+fn slash_commands_support_both_context_only_and_typed_input_callbacks() {
+    #[derive(Debug, serde::Deserialize, PartialEq)]
+    struct Options { count: i64 }
+
+    let app = support::app();
+    app.chat_input_command("ping")
+        .description("Replies with pong.")
+        .on_execute(|_ctx: Ctx<Arc<()>>| async { Ok(()) })
+        .register(&app)
+        .unwrap();
+
+    app.chat_input_command("count")
+        .description("Reads a numeric count.")
+        .add_option(CommandOption::new(CommandOptionKind::Integer, "count", "The count.").required(true))
+        .on_execute_with_input(|_ctx: Ctx<Arc<()>>, input| async move {
+            let options: Options = input.deserialize()?;
+            anyhow::ensure!(options.count > 0, "count must be positive");
+            Ok(())
+        })
+        .register(&app)
+        .unwrap();
+}
+
+#[tokio::test]
+async fn synchronization_bulk_overwrites_every_type_by_its_own_scope_and_keeps_empty_scopes() {
+    let app = support::app();
+    let guild = GuildId::new(100);
+    let empty_guild = GuildId::new(200);
+
+    app.chat_input_command("ping").description("A global slash command.")
+        .register(&app).unwrap();
+    app.user_command("Inspect").register(&app).unwrap();
+    app.message_command("Inspect").register(&app).unwrap();
+    app.chat_input_command("guild-only")
+        .description("A guild command.")
+        .scope(CommandScope::Guild(guild))
+        .register(&app).unwrap();
+    app.manage_command_scope(CommandScope::Guild(empty_guild)).unwrap();
+
+    let transport = RecordingTransport {
+        calls: Mutex::new(Vec::new()),
+        failing_guilds: HashSet::from([empty_guild.get()]),
+    };
+    let report = app.sync_commands_with_transport(&transport).await.unwrap();
+    assert_eq!(report.scopes.len(), 3);
+    assert_eq!(report.scopes.iter().filter(|scope| scope.error.is_some()).count(), 1);
+    assert!(!report.all_succeeded());
+
+    let calls = transport.calls.lock().unwrap();
+    let global = calls.iter().find(|call| call.guild_id.is_none()).unwrap();
+    assert_eq!(global.commands.len(), 3);
+    let kinds: HashSet<_> = global.commands.iter()
+        .map(|command| command.get("type").and_then(serde_json::Value::as_u64).unwrap())
+        .collect();
+    assert_eq!(kinds, HashSet::from([1, 2, 3]));
+
+    let guild_call = calls.iter().find(|call| call.guild_id == Some(guild)).unwrap();
+    assert_eq!(guild_call.commands.len(), 1);
+    let empty_call = calls.iter().find(|call| call.guild_id == Some(empty_guild)).unwrap();
+    assert!(empty_call.commands.is_empty());
+    assert_eq!(calls.len(), 3, "a failed scope must not prevent later scopes from being attempted");
+}
+
 #[tokio::test]
 async fn audit_store_round_trips_snowflakes_and_pending_invocations() {
     let store = SqliteAuditStore::open(":memory:").await.unwrap();
@@ -185,6 +289,50 @@ async fn audit_store_round_trips_snowflakes_and_pending_invocations() {
     assert_eq!(stored.application_command_id, record.application_command_id);
     assert_eq!(stored.target_message_id, record.target_message_id);
     assert_eq!(stored.status, CommandExecutionStatus::Pending);
+}
+
+#[tokio::test]
+async fn audit_store_preserves_context_targets_roles_permissions_and_untrusted_text() {
+    let store = SqliteAuditStore::open(":memory:").await.unwrap();
+    let untrusted = "review'); DROP TABLE command_invocations; --\nquoted: O'Reilly\\unicode: λ";
+    let mut record = AuditInvocation::new(
+        "900000000000000011",
+        Some("900000000000000012".into()),
+        untrusted,
+        CommandType::Message,
+        Some("900000000000000013".into()),
+        Some("900000000000000014".into()),
+        "900000000000000015",
+        "2026-12-08T12:00:00Z",
+        &serde_json::json!({"text": untrusted, "newline": "first\nsecond"}).to_string(),
+    )
+    .with_targets(
+        None,
+        Some("900000000000000016".into()),
+        Some("900000000000000017".into()),
+        Some("900000000000000018".into()),
+    )
+    .with_actor_context(
+        vec!["900000000000000019".to_owned()],
+        Some("1099511627776".to_owned()),
+    );
+
+    store.begin_invocation(record.clone()).await.unwrap();
+    let found = store.find_invocation(&record.interaction_id).await.unwrap().unwrap();
+    assert_eq!(found.command_name, untrusted);
+    assert_eq!(found.target_message_id.as_deref(), Some("900000000000000016"));
+    assert_eq!(found.target_message_channel_id.as_deref(), Some("900000000000000017"));
+    assert_eq!(found.target_message_author_id.as_deref(), Some("900000000000000018"));
+    assert_eq!(found.actor_role_ids_json, r#"["900000000000000019"]"#);
+    assert_eq!(found.permissions_snapshot.as_deref(), Some("1099511627776"));
+    let options: serde_json::Value = serde_json::from_str(&found.options_json).unwrap();
+    assert_eq!(options["text"], untrusted);
+
+    store.finish_invocation(&record.interaction_id, AuditOutcome::Failed(untrusted.to_owned()), "2026-12-08T12:01:00Z").await.unwrap();
+    assert_eq!(
+        store.find_invocation(&record.interaction_id).await.unwrap().unwrap().error_code.as_deref(),
+        Some(untrusted)
+    );
 }
 
 #[tokio::test]

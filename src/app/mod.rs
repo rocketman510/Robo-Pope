@@ -27,7 +27,7 @@ use executions::ExecutionRegistry;
 pub use anyhow::{Context, Error, Result};
 pub use context::{Ctx, RenderCtx};
 pub use database::Database;
-pub use command::{ChatInputCommand, CommandInput, CommandMessageTarget, CommandOption, CommandOptionKind, CommandScope, CommandSyncReport, MessageCommand, RegisteredCommand, UserCommand};
+pub use command::{ChatInputCommand, CommandInput, CommandMessageTarget, CommandOption, CommandOptionKind, CommandRegistry, CommandScope, CommandSyncReport, CommandSyncTransport, MessageCommand, RegisteredCommand, SerenityCommandSyncTransport, UserCommand};
 pub use command_audit::{AuditInvocation, AuditOutcome, CommandExecutionStatus, SqliteAuditStore};
 
 /// A boxed Send future used by asynchronous callback and Store interfaces.
@@ -130,6 +130,27 @@ impl<D> App<D> {
         self.commands.manage_scope(scope)
     }
 
+    /// Bulk-overwrites all command scopes owned by this App.
+    ///
+    /// This operation can remove remote commands not registered in this App. Only manage
+    /// scopes whose full command collection is owned by Robo-Pope.
+    pub async fn sync_commands(&self) -> anyhow::Result<command::CommandSyncReport>
+    where
+        D: Clone + Send + Sync + 'static,
+    {
+        command::sync_commands(self).await
+    }
+
+    /// Testable equivalent of `sync_commands`, using a supplied transport boundary.
+    pub async fn sync_commands_with_transport<T: command::CommandSyncTransport>(
+        &self,
+        transport: &T,
+    ) -> anyhow::Result<command::CommandSyncReport>
+    where
+        D: Clone + Send + Sync + 'static,
+    {
+        command::sync_commands_with_transport(self, transport).await
+    }
     /// Removes a local command definition while retaining ownership of its scope.
     pub fn unregister_command(
         &self,

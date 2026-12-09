@@ -151,6 +151,9 @@ impl AuditInvocation {
         let roles: Vec<String> = serde_json::from_str(&self.actor_role_ids_json)
             .map_err(|_| anyhow::anyhow!("actor_role_ids_json is not valid JSON"))?;
         anyhow::ensure!(roles.len() <= 250, "actor role snapshot exceeds the audit size limit");
+        for role_id in &roles {
+            valid_id(role_id, "actor role ID")?;
+        }
         if let Some(permissions) = &self.permissions_snapshot {
             anyhow::ensure!(permissions.len() <= 128, "permission snapshot is too long");
         }

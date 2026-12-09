@@ -174,7 +174,8 @@ impl CommandOption {
         if self.kind.is_primitive() {
             anyhow::ensure!(self.options.is_empty(), "Primitive slash options cannot contain nested options");
         } else {
-            anyhow::ensure!(!self.options.is_empty(), "Subcommands and groups must contain at least one child");
+            anyhow::ensure!(self.kind != CommandOptionKind::SubCommandGroup || !self.options.is_empty(),
+                "Subcommand groups must contain at least one subcommand");
             let mut optional_seen = false;
             let mut names = HashSet::new();
             for child in &self.options {
@@ -288,7 +289,7 @@ impl CommandOption {
         }
         builder = builder.required(self.required).set_autocomplete(self.autocomplete);
         if !self.channel_types.is_empty() {
-            builder = builder.channel_types(self.channel_types.clone().into());
+            builder = builder.channel_types(self.channel_types.clone());
         }
         if let Some(value) = self.min_length { builder = builder.min_length(value); }
         if let Some(value) = self.max_length { builder = builder.max_length(value); }
@@ -651,14 +652,36 @@ impl<D> ChatInputCommand<D> {
     pub fn add_option(mut self, option: CommandOption) -> Self { self.options.push(option); self }
     pub fn option(self, option: CommandOption) -> Self { self.add_option(option) }
 
-    /// Sets the asynchronous slash-command callback.
+    /// Sets the asynchronous slash-command callback when no option data is needed.
     pub fn on_execute<F, Fut>(mut self, callback: F) -> Self
+    where
+        D: Clone + Send + Sync + 'static,
+        F: Fn(Ctx<D>) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
+    {
+        let callback = Arc::new(callback);
+        self.handler = Some(Arc::new(move |ctx, event| {
+            let callback = callback.clone();
+            Box::pin(async move {
+                match event {
+                    CommandEvent::ChatInput(_input) => callback(ctx).await,
+                    _ => anyhow::bail!("Slash command received an incompatible command target"),
+                }
+            })
+        }));
+        self
+    }
+
+    /// Sets a slash-command callback that receives the normalized option tree.
+    pub fn on_execute_with_input<F, Fut>(mut self, callback: F) -> Self
     where
         D: Clone + Send + Sync + 'static,
         F: Fn(Ctx<D>, CommandInput) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
     {
+        let callback = Arc::new(callback);
         self.handler = Some(Arc::new(move |ctx, event| {
+            let callback = callback.clone();
             Box::pin(async move {
                 match event {
                     CommandEvent::ChatInput(input) => callback(ctx, input).await,
@@ -709,7 +732,9 @@ impl<D> UserCommand<D> {
         F: Fn(Ctx<D>, CommandUserTarget) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
     {
+        let callback = Arc::new(callback);
         self.handler = Some(Arc::new(move |ctx, event| {
+            let callback = callback.clone();
             Box::pin(async move {
                 match event {
                     CommandEvent::User(target) => callback(ctx, target).await,
@@ -759,7 +784,9 @@ impl<D> MessageCommand<D> {
         F: Fn(Ctx<D>, CommandMessageTarget) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = anyhow::Result<()>> + Send + 'static,
     {
+        let callback = Arc::new(callback);
         self.handler = Some(Arc::new(move |ctx, event| {
+            let callback = callback.clone();
             Box::pin(async move {
                 match event {
                     CommandEvent::Message(target) => callback(ctx, target).await,
@@ -925,7 +952,7 @@ pub(crate) async fn dispatch_command<D: Clone + Send + Sync + 'static>(
         CommandType::Message => match interaction.data.target() {
             Some(ResolvedTarget::Message(message)) => CommandEvent::Message(CommandMessageTarget {
                 id: message.id,
-                channel_id: message.channel_id,
+                channel_id: message.channel_id.widen(),
                 guild_id: message.guild_id,
                 author_id: message.author.id,
                 message: message.clone(),
@@ -964,7 +991,11 @@ pub(crate) async fn dispatch_command<D: Clone + Send + Sync + 'static>(
         raw_options,
     )
     .with_targets(target_user_id, target_message_id, target_message_channel_id, target_message_author_id)
-    .with_actor_context(role_ids, None);
+    .with_actor_context(
+        role_ids,
+        interaction.member.as_ref()
+            .and_then(|member| member.permissions.map(|permissions| permissions.bits().to_string())),
+    );
 
     // Durable invocation first: if it fails, the application callback does not run.
     audit_store.begin_invocation(audit).await?;
