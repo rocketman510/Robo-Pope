@@ -26,8 +26,8 @@ use executions::ExecutionRegistry;
 pub use anyhow::{Context, Error, Result};
 pub use context::{Ctx, RenderCtx};
 pub use database::Database;
-pub use command::{ChatInputCommand, CommandInput, CommandMessageTarget, CommandOption, CommandOptionKind, CommandRegistry, CommandScope, CommandSyncReport, CommandSyncTransport, CommandUserTarget, MessageCommand, RegisteredCommand, SerenityCommandSyncTransport, UserCommand};
-pub use command_audit::{AuditInvocation, AuditOutcome, CommandExecutionStatus, SqliteAuditStore};
+pub use command::{ChatInputCommand, CommandChoiceValue, CommandInput, CommandMessageTarget, CommandOption, CommandOptionKind, CommandRegistry, CommandScope, CommandScopeSyncResult, CommandSyncReport, CommandSyncTransport, CommandUserTarget, MessageCommand, RegisteredCommand, SerenityCommandSyncTransport, UserCommand};
+pub use command_audit::{AuditInvocation, AuditOutcome, CommandAuditStore, CommandExecutionStatus, SqliteAuditStore};
 
 /// A boxed Send future used by asynchronous callback and Store interfaces.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
