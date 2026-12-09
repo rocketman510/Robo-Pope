@@ -1012,15 +1012,33 @@ pub(crate) async fn dispatch_command<D: Clone + Send + Sync + 'static>(
     app: &App<D>,
     interaction: serenity::all::CommandInteraction,
 ) -> anyhow::Result<()> {
-    let scope = match interaction.data.guild_id {
-        Some(guild_id) => CommandScope::Guild(guild_id),
-        None => CommandScope::Global,
+    // Guild-scoped commands take precedence in their guild. A global command
+    // remains valid when invoked from a guild, so fall back to Global only
+    // after an exact guild-scope lookup misses. Never search another guild.
+    let guild_scope = interaction.guild_id.map(CommandScope::Guild);
+    let definition = match guild_scope {
+        Some(scope) => {
+            match app.commands.get(interaction.data.kind, &interaction.data.name, scope)? {
+                Some(definition) => definition,
+                None => app.commands.get(
+                    interaction.data.kind,
+                    &interaction.data.name,
+                    CommandScope::Global,
+                )?.ok_or_else(|| anyhow::anyhow!(
+                    "No command named '{}' of type {:?} is registered for guild scope {:?} or globally",
+                    interaction.data.name, interaction.data.kind, scope
+                ))?,
+            }
+        }
+        None => app.commands.get(
+            interaction.data.kind,
+            &interaction.data.name,
+            CommandScope::Global,
+        )?.ok_or_else(|| anyhow::anyhow!(
+            "No global command named '{}' of type {:?} is registered",
+            interaction.data.name, interaction.data.kind
+        ))?,
     };
-    let definition = app.commands.get(interaction.data.kind, &interaction.data.name, scope)?
-        .ok_or_else(|| anyhow::anyhow!(
-            "No command named '{}' of type {:?} is registered in scope {:?}",
-            interaction.data.name, interaction.data.kind, scope
-        ))?;
 
     let event = match interaction.data.kind {
         CommandType::ChatInput => {
@@ -1098,10 +1116,7 @@ pub(crate) async fn dispatch_command<D: Clone + Send + Sync + 'static>(
             "handler_not_registered".to_owned()
         }),
     };
-    let completed_at = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| duration.as_secs().to_string())
-        .unwrap_or_else(|_| "0".to_owned());
+    let completed_at = serenity::all::Timestamp::now().to_string();
     let audit_result = audit_store.finish_invocation(&invocation_id, outcome, &completed_at).await;
     match (execution, audit_result) {
         (Ok(()), Ok(())) => Ok(()),
