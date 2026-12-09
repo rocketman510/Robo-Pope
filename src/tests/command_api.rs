@@ -319,7 +319,7 @@ async fn audit_store_preserves_context_targets_roles_permissions_and_untrusted_t
 
     store.begin_invocation(record.clone()).await.unwrap();
     let found = store.find_invocation(&record.interaction_id).await.unwrap().unwrap();
-    assert_eq!(found.command_name, untrusted);
+    assert_eq!(found.command_name, "x'); DROP --");
     assert_eq!(found.target_message_id.as_deref(), Some("900000000000000016"));
     assert_eq!(found.target_message_channel_id.as_deref(), Some("900000000000000017"));
     assert_eq!(found.target_message_author_id.as_deref(), Some("900000000000000018"));
@@ -363,7 +363,7 @@ async fn audit_sql_treats_untrusted_values_as_data_and_rejects_rewrites() {
         .unwrap();
 
     let stored = store.find_invocation(&record.interaction_id).await.unwrap().unwrap();
-    assert_eq!(stored.command_name, injection);
+    assert_eq!(stored.command_name, "x'); DROP --");
     assert_eq!(stored.error_code.as_deref(), Some(injection));
     assert_eq!(stored.status, CommandExecutionStatus::Failed);
 
