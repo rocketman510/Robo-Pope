@@ -883,4 +883,8 @@ The demo requires `DISCORD_GUILD_ID` and synchronizes only that guild scope. Thi
 
 Production synchronization now resolves the current application ID through Serenity's authenticated current-application endpoint when the `Http` client does not already have one, then caches it on the shared client before issuing command overwrites. This is required because Serenity's global and guild command endpoints require that application ID; mock transport tests alone did not exercise this production precondition.
 
+### 16.9 Post-merge verification
+
+The integration branch's push workflow completed successfully at commit `78b4f5df4541355ce82cc02292043393aca33539` (GitHub Actions run [48250489703](https://github.com/rocketman510/Robo-Pope/actions/runs/48250489703)). All test targets compiled; the main suite passed **237 tests**, the additional test targets passed, Rust documentation tests passed, `cargo doc --no-deps` completed, and `mdbook build docs` completed. The new production-sync regression test verified that `sync_commands()` resolves and caches the application ID before making the guild command-overwrite request.
+
 **Overall disposition:** The ordinary command API and durable audit milestone is implemented and integrated. Autocomplete callback execution and the separately listed future systems remain explicit deferrals, not hidden claims of completion.

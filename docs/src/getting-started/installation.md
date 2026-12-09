@@ -39,7 +39,7 @@ The demo also needs a dedicated test guild ID. Its startup synchronization bulk-
 
 ## Configure the demo token
 
-The included binary loads environment variables with dotenv and expects DISCORD_TOKEN.
+The included binary loads environment variables with dotenv and expects both `DISCORD_TOKEN` and `DISCORD_GUILD_ID`.
 
 Create `.env` in the repository root:
 
