@@ -943,6 +943,60 @@ where
     Ok(report)
 }
 
+fn validate_runtime_option_kinds(
+    definitions: &[CommandOption],
+    supplied: &[serenity::all::CommandDataOption],
+) -> anyhow::Result<()> {
+    let has_subcommands = definitions
+        .iter()
+        .any(|option| !option.kind.is_primitive());
+    if has_subcommands {
+        anyhow::ensure!(
+            supplied.len() == 1,
+            "A slash command with subcommands must select exactly one subcommand or group"
+        );
+    }
+
+    for supplied_option in supplied {
+        let definition = definitions
+            .iter()
+            .find(|option| option.name == supplied_option.name)
+            .ok_or_else(|| anyhow::anyhow!(
+                "Unknown slash option '{}'",
+                supplied_option.name
+            ))?;
+
+        anyhow::ensure!(
+            supplied_option.kind() == definition.kind.discord(),
+            "Slash option '{}' has type {:?}, but its definition requires {:?}",
+            supplied_option.name,
+            supplied_option.kind(),
+            definition.kind
+        );
+
+        match (&supplied_option.value, definition.kind) {
+            (
+                serenity::all::CommandDataOptionValue::SubCommand(children),
+                CommandOptionKind::SubCommand,
+            ) => validate_runtime_option_kinds(&definition.options, children)?,
+            (
+                serenity::all::CommandDataOptionValue::SubCommandGroup(children),
+                CommandOptionKind::SubCommandGroup,
+            ) => validate_runtime_option_kinds(&definition.options, children)?,
+            (
+                serenity::all::CommandDataOptionValue::Autocomplete { .. },
+                _,
+            ) => anyhow::bail!(
+                "Autocomplete option '{}' cannot be dispatched as a command execution",
+                supplied_option.name
+            ),
+            _ => {}
+        }
+    }
+
+    Ok(())
+}
+
 fn validate_runtime_options(
     definitions: &[CommandOption],
     supplied: &Map<String, Value>,
@@ -1042,6 +1096,7 @@ pub(crate) async fn dispatch_command<D: Clone + Send + Sync + 'static>(
 
     let event = match interaction.data.kind {
         CommandType::ChatInput => {
+            validate_runtime_option_kinds(&definition.options, &interaction.data.options)?;
             let input = CommandInput::from_command_data(&interaction.data)?;
             validate_runtime_options(&definition.options, &input.values)?;
             validate_resolved_entities(&interaction.data.options())?;
