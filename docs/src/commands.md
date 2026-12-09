@@ -109,6 +109,14 @@ app.chat_input_command("showcase")
 
 The edit replaces the deferred response with the Components V2 payload, preserving the Page's registered component callbacks. Defer before asynchronous rendering or other potentially slow work so the interaction is acknowledged within Discord's response window.
 
+## The included demo command
+
+The runnable binary registers a guild-scoped `/test` chat-input command in `src/main.rs`. Its scope is read from `DISCORD_GUILD_ID`, and startup calls `app.sync_commands()` after registering the Page, Modal, and command definitions. Startup fails if any managed scope reports a synchronization error.
+
+Use Discord's slash-command picker and invoke `/test` in that configured guild. Typing `!test` as a normal message does not invoke the demo. Gateway message events continue to feed the message indexer, while application-command interactions are forwarded to `App::dispatch_interaction`.
+
+The command defers its response before rendering the registered `framework-demo` Page, then edits the deferred original response with the rendered Components V2 message. This exercises command registration, synchronization, interaction dispatch, command auditing, Page rendering, and the existing component callbacks through the same integration path.
+
 ## Define context-menu commands
 
 A user command receives CommandUserTarget. It exposes the selected UserId, the resolved User, and an optional partial guild member:
