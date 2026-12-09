@@ -1073,11 +1073,14 @@ fn validate_runtime_options(
             }
             CommandOptionKind::Integer => {
                 let integer = value.as_i64().ok_or_else(|| anyhow::anyhow!("Slash option '{}' must be an integer", option.name))?;
+                anyhow::ensure!(integer.unsigned_abs() <= (1_u64 << 53),
+                    "Slash option '{}' exceeds Discord's safe integer range", option.name);
                 if let Some(min) = option.min_integer { anyhow::ensure!(integer >= min, "Slash option '{}' is below its minimum", option.name); }
                 if let Some(max) = option.max_integer { anyhow::ensure!(integer <= max, "Slash option '{}' exceeds its maximum", option.name); }
             }
             CommandOptionKind::Number => {
                 let number = value.as_f64().ok_or_else(|| anyhow::anyhow!("Slash option '{}' must be numeric", option.name))?;
+                anyhow::ensure!(number.is_finite(), "Slash option '{}' must be a finite number", option.name);
                 if let Some(min) = option.min_number { anyhow::ensure!(number >= min, "Slash option '{}' is below its minimum", option.name); }
                 if let Some(max) = option.max_number { anyhow::ensure!(number <= max, "Slash option '{}' exceeds its maximum", option.name); }
             }
