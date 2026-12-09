@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use serde_json::Value as JsonValue;
 use serenity::all::{
-    CommandDataResolved, ComponentInteractionDataKind, Interaction, InteractionType, LabelComponent,
+    CommandDataResolved, ComponentInteractionDataKind, Interaction, LabelComponent,
     ModalComponent, SelectMenuKind,
 };
 
@@ -26,10 +26,17 @@ pub struct InteractionRouter;
 impl InteractionRouter {
     /// Dispatches a supported interaction kind to its specialized route.
     pub async fn dispatch<D: Clone + Send + Sync + 'static>(&self, app: &App<D>, interaction: Interaction) -> anyhow::Result<()> {
-        match interaction.kind() {
-            InteractionType::Component => self.dispatch_component(app, interaction).await,
-            InteractionType::Modal => self.dispatch_modal_submit(app, interaction).await,
-            _ => anyhow::bail!("Unsupported Discord interaction kind for UI routing"),
+        match interaction {
+            Interaction::Command(command) => crate::app::command::dispatch_command(app, command).await,
+            Interaction::Component(component) =>
+                self.dispatch_component(app, Interaction::Component(component)).await,
+            Interaction::Modal(modal) =>
+                self.dispatch_modal_submit(app, Interaction::Modal(modal)).await,
+            Interaction::Autocomplete(_) =>
+                anyhow::bail!("Autocomplete is not routed through command execution"),
+            Interaction::Ping(_) =>
+                anyhow::bail!("Ping interactions are not supported by the application router"),
+            _ => anyhow::bail!("Unknown future Discord interaction kind"),
         }
     }
 
