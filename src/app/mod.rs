@@ -17,7 +17,6 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use serenity::all::Http;
-use command_audit::CommandAuditStore;
 use registry::{ModalRegistry, PageRegistry};
 use router::InteractionRouter;
 use store::Store;
