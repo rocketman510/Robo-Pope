@@ -528,3 +528,39 @@ async fn main() -> anyhow::Result<()> {
 
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use robo_pope::app::store::MemoryStore;
+    use serenity::{all::CommandType, http::HttpBuilder};
+
+    #[test]
+    fn demo_registers_test_as_a_guild_scoped_slash_command() {
+        let guild_id = GuildId::new(123456789012345678);
+        let database = DemoDatabase {
+            button_clicks: Arc::new(AtomicU64::new(0)),
+            selections: Arc::new(AtomicU64::new(0)),
+            modal_submissions: Arc::new(AtomicU64::new(0)),
+            messages: MessageDatabase::open(":memory:").unwrap(),
+        };
+        let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
+        let app = App::new(
+            Arc::new(HttpBuilder::without_token().build()),
+            database,
+            store,
+        );
+
+        register_demo_command(&app, guild_id).unwrap();
+
+        let commands = app.commands.snapshot().unwrap();
+        assert_eq!(commands.len(), 1);
+        assert_eq!(commands[0].kind(), CommandType::ChatInput);
+        assert_eq!(commands[0].name(), "test");
+        assert_eq!(commands[0].scope(), CommandScope::Guild(guild_id));
+        assert_eq!(
+            commands[0].description(),
+            Some("Displays the Robo-Pope framework showcase.")
+        );
+    }
+}

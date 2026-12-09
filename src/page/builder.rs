@@ -1,4 +1,4 @@
-//! Page<T> builder and immutable RegisteredPage<T, D> typestate.
+//! `Page<T>` builder and immutable `RegisteredPage<T, D>` typestate.
 use std::sync::Arc;
 use std::future::Future;
 use std::collections::HashSet;

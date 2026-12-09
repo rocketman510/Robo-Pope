@@ -8,7 +8,7 @@ use crate::page::modal::{ModalDefinition, RegisteredModal};
 /// Stores Page definitions with different data types behind one registry.
 ///
 /// The registry erases types internally; callers recover the concrete type
-/// through query::<T>. Registering an existing ID is an error, not replacement.
+/// through `query::<T>`. Registering an existing ID is an error, not replacement.
 pub struct PageRegistry<D = Arc<()>> {
     entries: Arc<RwLock<HashMap<String, Arc<dyn Any + Send + Sync>>>>,
     marker: std::marker::PhantomData<fn() -> D>,

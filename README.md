@@ -40,7 +40,7 @@ DISCORD_GUILD_ID=123456789012345678
 cargo run
 ~~~
 
-Run `/test` in the configured guild. The bot defers the slash-command response, then edits that response into the Components V2 showcase containing text, a Section, a Container, Buttons, a String Select, a Media Gallery, and a dynamic Frame. It also registers a Modal.
+Run `/test` in the configured guild using Discord's slash-command picker. This is a real guild-scoped application command, not a message-prefix command: sending `!test` as a chat message will not invoke it. Ordinary message events are handled separately by the message indexer. The bot defers the slash-command response, then edits that response into the Components V2 showcase containing text, a Section, a Container, Buttons, a String Select, a Media Gallery, and a dynamic Frame. It also registers a Modal.
 
 **Important:** command synchronization is a guild-scoped bulk overwrite. The demo owns the complete application-command collection in `DISCORD_GUILD_ID` and replaces that guild's existing commands with its registered set. Use a dedicated test guild; do not point it at a guild whose commands are managed by another system.
 
