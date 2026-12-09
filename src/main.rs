@@ -192,7 +192,7 @@ fn register_demo_command(app: &App<DemoDatabase>, guild_id: GuildId) -> anyhow::
         .scope(CommandScope::Guild(guild_id))
         .on_execute(|ctx: Ctx<DemoDatabase>| async move {
             let username = match ctx.interaction.as_ref() {
-                Interaction::Command(command) => command.user.name.clone(),
+                Interaction::Command(command) => command.user.name.to_string(),
                 _ => anyhow::bail!("The framework showcase requires a chat-input command"),
             };
 
