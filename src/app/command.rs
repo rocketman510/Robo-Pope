@@ -996,6 +996,7 @@ where
 fn validate_runtime_option_kinds(
     definitions: &[CommandOption],
     supplied: &[serenity::all::CommandDataOption],
+    resolved: &CommandDataResolved,
 ) -> anyhow::Result<()> {
     let has_subcommands = definitions
         .iter()
@@ -1028,11 +1029,11 @@ fn validate_runtime_option_kinds(
             (
                 serenity::all::CommandDataOptionValue::SubCommand(children),
                 CommandOptionKind::SubCommand,
-            ) => validate_runtime_option_kinds(&definition.options, children)?,
+            ) => validate_runtime_option_kinds(&definition.options, children, resolved)?,
             (
                 serenity::all::CommandDataOptionValue::SubCommandGroup(children),
                 CommandOptionKind::SubCommandGroup,
-            ) => validate_runtime_option_kinds(&definition.options, children)?,
+            ) => validate_runtime_option_kinds(&definition.options, children, resolved)?,
             (
                 serenity::all::CommandDataOptionValue::Autocomplete { .. },
                 _,
@@ -1040,6 +1041,23 @@ fn validate_runtime_option_kinds(
                 "Autocomplete option '{}' cannot be dispatched as a command execution",
                 supplied_option.name
             ),
+            (
+                serenity::all::CommandDataOptionValue::Channel(channel_id),
+                CommandOptionKind::Channel,
+            ) if !definition.channel_types.is_empty() => {
+                let channel = resolved.channels.get(channel_id).ok_or_else(|| {
+                    anyhow::anyhow!(
+                        "Discord did not resolve channel option '{}'",
+                        supplied_option.name
+                    )
+                })?;
+                anyhow::ensure!(
+                    definition.channel_types.contains(&channel.base().kind),
+                    "Channel option '{}' resolved to disallowed channel type {:?}",
+                    supplied_option.name,
+                    channel.base().kind
+                );
+            }
             _ => {}
         }
     }
@@ -1149,7 +1167,11 @@ pub(crate) async fn dispatch_command<D: Clone + Send + Sync + 'static>(
 
     let event = match interaction.data.kind {
         CommandType::ChatInput => {
-            validate_runtime_option_kinds(&definition.options, &interaction.data.options)?;
+            validate_runtime_option_kinds(
+                &definition.options,
+                &interaction.data.options,
+                &interaction.data.resolved,
+            )?;
             let input = CommandInput::from_command_data(&interaction.data)?;
             validate_runtime_options(&definition.options, &input.values)?;
             validate_resolved_entities(&interaction.data.options())?;
