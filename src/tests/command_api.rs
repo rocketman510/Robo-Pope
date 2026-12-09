@@ -378,3 +378,305 @@ async fn audit_sql_treats_untrusted_values_as_data_and_rejects_rewrites() {
 
     assert!(store.find_invocation(&record.interaction_id).await.unwrap().is_some());
 }
+
+
+fn command_interaction(
+    interaction_id: &str,
+    command_id: &str,
+    name: &str,
+    kind: u64,
+    guild_id: Option<&str>,
+    target_id: Option<&str>,
+    options: serde_json::Value,
+    resolved: serde_json::Value,
+) -> serenity::all::Interaction {
+    let mut payload = serde_json::json!({
+        "type": 2,
+        "id": interaction_id,
+        "application_id": "200",
+        "token": "command-test-token",
+        "version": 1,
+        "app_permissions": "0",
+        "locale": "en-US",
+        "guild_locale": "en-US",
+        "entitlements": [],
+        "attachment_size_limit": 10485760,
+        "channel": {"id": "300", "type": 0, "name": "test-channel"},
+        "channel_id": "300",
+        "user": {
+            "id": "400",
+            "username": "command-tester",
+            "discriminator": "0",
+            "global_name": null,
+            "avatar": null
+        },
+        "data": {
+            "id": command_id,
+            "name": name,
+            "type": kind,
+            "options": options,
+            "resolved": resolved
+        }
+    });
+
+    if let Some(guild_id) = guild_id {
+        payload["guild_id"] = serde_json::Value::String(guild_id.to_owned());
+    }
+    if let Some(target_id) = target_id {
+        payload["data"]["target_id"] = serde_json::Value::String(target_id.to_owned());
+    }
+
+    serde_json::from_value(payload).expect("application command fixture should deserialize")
+}
+
+fn test_message(id: &str, channel_id: &str, author_id: &str) -> serde_json::Value {
+    serde_json::json!({
+        "id": id,
+        "channel_id": channel_id,
+        "author": {
+            "id": author_id,
+            "username": "selected-author",
+            "discriminator": "0",
+            "global_name": null,
+            "avatar": null
+        },
+        "content": "selected message content",
+        "timestamp": "2024-01-01T00:00:00.000000+00:00",
+        "edited_timestamp": null,
+        "tts": false,
+        "mention_everyone": false,
+        "mentions": [],
+        "mention_roles": [],
+        "attachments": [],
+        "embeds": [],
+        "pinned": false,
+        "type": 0,
+        "flags": 0,
+        "components": []
+    })
+}
+
+#[tokio::test]
+async fn slash_dispatch_uses_guild_override_then_global_fallback_and_audits_completion() {
+    let audit = Arc::new(SqliteAuditStore::open(":memory:").await.unwrap());
+    let app = support::app().with_audit_store(audit.clone());
+    let selected = Arc::new(Mutex::new(Vec::<String>::new()));
+
+    let global_seen = selected.clone();
+    app.chat_input_command("route-test")
+        .description("Global route.")
+        .on_execute(move |_ctx: Ctx<Arc<()>>| {
+            let seen = global_seen.clone();
+            async move {
+                seen.lock().unwrap().push("global".to_owned());
+                Ok(())
+            }
+        })
+        .register(&app)
+        .unwrap();
+
+    let guild_seen = selected.clone();
+    app.chat_input_command("route-test")
+        .description("Guild-specific route.")
+        .scope(CommandScope::Guild(GuildId::new(900)))
+        .on_execute(move |_ctx: Ctx<Arc<()>>| {
+            let seen = guild_seen.clone();
+            async move {
+                seen.lock().unwrap().push("guild-900".to_owned());
+                Ok(())
+            }
+        })
+        .register(&app)
+        .unwrap();
+
+    let guild_override = command_interaction(
+        "900000000000000101", "800000000000000101", "route-test",
+        1, Some("900"), None, serde_json::json!([]), serde_json::json!({}),
+    );
+    app.dispatch_interaction(guild_override).await.unwrap();
+
+    let global_fallback = command_interaction(
+        "900000000000000102", "800000000000000102", "route-test",
+        1, Some("901"), None, serde_json::json!([]), serde_json::json!({}),
+    );
+    app.dispatch_interaction(global_fallback).await.unwrap();
+
+    assert_eq!(
+        *selected.lock().unwrap(),
+        vec!["guild-900".to_owned(), "global".to_owned()]
+    );
+
+    let override_audit = audit.find_invocation("900000000000000101").await.unwrap().unwrap();
+    assert_eq!(override_audit.status, CommandExecutionStatus::Succeeded);
+    assert_eq!(override_audit.guild_id.as_deref(), Some("900"));
+    assert!(override_audit.completed_at.is_some());
+
+    let fallback_audit = audit.find_invocation("900000000000000102").await.unwrap().unwrap();
+    assert_eq!(fallback_audit.status, CommandExecutionStatus::Succeeded);
+    assert_eq!(fallback_audit.guild_id.as_deref(), Some("901"));
+}
+
+#[tokio::test]
+async fn slash_dispatch_normalizes_options_and_records_pending_before_callback() {
+    #[derive(Debug, serde::Deserialize, PartialEq, Eq)]
+    struct CountOptions {
+        count: i64,
+    }
+
+    let audit = Arc::new(SqliteAuditStore::open(":memory:").await.unwrap());
+    let app = support::app().with_audit_store(audit.clone());
+    let observed_pending = Arc::new(Mutex::new(false));
+    let callback_pending = observed_pending.clone();
+    let callback_audit = audit.clone();
+
+    app.chat_input_command("count")
+        .description("Reads a count.")
+        .add_option(
+            CommandOption::new(CommandOptionKind::Integer, "count", "Count value.")
+                .required(true),
+        )
+        .on_execute_with_input(move |_ctx: Ctx<Arc<()>>, input| {
+            let pending = callback_pending.clone();
+            let audit = callback_audit.clone();
+            async move {
+                let stored = audit
+                    .find_invocation("900000000000000103")
+                    .await?
+                    .expect("invocation must exist before handler execution");
+                *pending.lock().unwrap() = stored.status == CommandExecutionStatus::Pending;
+                let parsed: CountOptions = input.deserialize()?;
+                anyhow::ensure!(parsed == CountOptions { count: 42 }, "incorrect option conversion");
+                Ok(())
+            }
+        })
+        .register(&app)
+        .unwrap();
+
+    let interaction = command_interaction(
+        "900000000000000103", "800000000000000103", "count",
+        1, Some("900"), None,
+        serde_json::json!([{"name":"count","type":4,"value":42}]),
+        serde_json::json!({}),
+    );
+    app.dispatch_interaction(interaction).await.unwrap();
+
+    assert!(*observed_pending.lock().unwrap());
+    let stored = audit.find_invocation("900000000000000103").await.unwrap().unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&stored.options_json).unwrap(),
+        serde_json::json!([{"name":"count","type":4,"value":42}])
+    );
+    assert_eq!(stored.status, CommandExecutionStatus::Succeeded);
+}
+
+#[tokio::test]
+async fn user_and_message_context_commands_receive_resolved_targets_and_audit_immutable_ids() {
+    let audit = Arc::new(SqliteAuditStore::open(":memory:").await.unwrap());
+    let app = support::app().with_audit_store(audit.clone());
+    let user_target_seen = Arc::new(Mutex::new(None::<String>));
+    let message_target_seen = Arc::new(Mutex::new(None::<(String, String, String)>));
+
+    let seen_user = user_target_seen.clone();
+    app.user_command("Inspect")
+        .on_execute(move |_ctx: Ctx<Arc<()>>, target| {
+            let seen = seen_user.clone();
+            async move {
+                *seen.lock().unwrap() = Some(target.id.to_string());
+                anyhow::ensure!(target.user.name == "selected-user", "incorrect resolved user");
+                Ok(())
+            }
+        })
+        .register(&app)
+        .unwrap();
+
+    let seen_message = message_target_seen.clone();
+    app.message_command("Inspect")
+        .on_execute(move |_ctx: Ctx<Arc<()>>, target| {
+            let seen = seen_message.clone();
+            async move {
+                *seen.lock().unwrap() = Some((
+                    target.id.to_string(),
+                    target.channel_id.to_string(),
+                    target.author_id.to_string(),
+                ));
+                anyhow::ensure!(target.message.content == "selected message content", "incorrect resolved message");
+                Ok(())
+            }
+        })
+        .register(&app)
+        .unwrap();
+
+    let user = serde_json::json!({
+        "id": "700",
+        "username": "selected-user",
+        "discriminator": "0",
+        "global_name": null,
+        "avatar": null
+    });
+    let user_interaction = command_interaction(
+        "900000000000000104", "800000000000000104", "Inspect",
+        2, Some("900"), Some("700"), serde_json::json!([]),
+        serde_json::json!({"users":{"700":user}}),
+    );
+    app.dispatch_interaction(user_interaction).await.unwrap();
+    assert_eq!(*user_target_seen.lock().unwrap(), Some("700".to_owned()));
+
+    let message_interaction = command_interaction(
+        "900000000000000105", "800000000000000105", "Inspect",
+        3, Some("900"), Some("710"), serde_json::json!([]),
+        serde_json::json!({"messages":{"710":test_message("710","300","720")}}),
+    );
+    app.dispatch_interaction(message_interaction).await.unwrap();
+    assert_eq!(
+        *message_target_seen.lock().unwrap(),
+        Some(("710".to_owned(), "300".to_owned(), "720".to_owned()))
+    );
+
+    let user_audit = audit.find_invocation("900000000000000104").await.unwrap().unwrap();
+    assert_eq!(user_audit.target_user_id.as_deref(), Some("700"));
+    assert_eq!(user_audit.status, CommandExecutionStatus::Succeeded);
+
+    let message_audit = audit.find_invocation("900000000000000105").await.unwrap().unwrap();
+    assert_eq!(message_audit.target_message_id.as_deref(), Some("710"));
+    assert_eq!(message_audit.target_message_channel_id.as_deref(), Some("300"));
+    assert_eq!(message_audit.target_message_author_id.as_deref(), Some("720"));
+    assert_eq!(message_audit.status, CommandExecutionStatus::Succeeded);
+}
+
+#[tokio::test]
+async fn callback_failure_is_recorded_and_duplicate_interaction_does_not_execute_twice() {
+    let audit = Arc::new(SqliteAuditStore::open(":memory:").await.unwrap());
+    let app = support::app().with_audit_store(audit.clone());
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let callback_calls = calls.clone();
+
+    app.chat_input_command("fails")
+        .description("Always fails.")
+        .on_execute(move |_ctx: Ctx<Arc<()>>| {
+            let calls = callback_calls.clone();
+            async move {
+                calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                anyhow::bail!("a private callback detail that should not enter the audit code");
+            }
+        })
+        .register(&app)
+        .unwrap();
+
+    let first = command_interaction(
+        "900000000000000106", "800000000000000106", "fails",
+        1, None, None, serde_json::json!([]), serde_json::json!({}),
+    );
+    assert!(app.dispatch_interaction(first).await.is_err());
+
+    let duplicate = command_interaction(
+        "900000000000000106", "800000000000000106", "fails",
+        1, None, None, serde_json::json!([]), serde_json::json!({}),
+    );
+    assert!(app.dispatch_interaction(duplicate).await.is_err());
+
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let stored = audit.find_invocation("900000000000000106").await.unwrap().unwrap();
+    assert_eq!(stored.status, CommandExecutionStatus::Failed);
+    assert_eq!(stored.error_code.as_deref(), Some("callback_error"));
+    assert!(!stored.error_code.as_deref().unwrap().contains("private callback detail"));
+}
