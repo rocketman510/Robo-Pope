@@ -26,7 +26,7 @@ use executions::ExecutionRegistry;
 pub use anyhow::{Context, Error, Result};
 pub use context::{Ctx, RenderCtx};
 pub use database::Database;
-pub use command::{ChatInputCommand, CommandInput, CommandMessageTarget, CommandOption, CommandOptionKind, CommandRegistry, CommandScope, CommandSyncReport, CommandSyncTransport, MessageCommand, RegisteredCommand, SerenityCommandSyncTransport, UserCommand};
+pub use command::{ChatInputCommand, CommandInput, CommandMessageTarget, CommandOption, CommandOptionKind, CommandRegistry, CommandScope, CommandSyncReport, CommandSyncTransport, CommandUserTarget, MessageCommand, RegisteredCommand, SerenityCommandSyncTransport, UserCommand};
 pub use command_audit::{AuditInvocation, AuditOutcome, CommandExecutionStatus, SqliteAuditStore};
 
 /// A boxed Send future used by asynchronous callback and Store interfaces.
