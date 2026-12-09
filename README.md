@@ -13,6 +13,8 @@ The library is exposed as the Rust crate `robo_pope`; the repository also contai
 - **Frames:** asynchronous regions that generate heterogeneous components during rendering.
 - **Modals:** reusable forms with raw or Serde-deserialized submissions.
 - **Routing:** deterministic custom IDs and a Store abstraction for interaction records.
+- **Application commands:** typed slash, user context-menu, and message context-menu commands with scoped synchronization.
+- **Command auditing:** durable SQLite records for invocation identity and execution outcomes.
 - **Serenity integration:** rendered output is converted to Serenity component builders.
 
 Robo-Pope handles UI construction and interaction routing. Your application remains responsible for its domain logic, authorization decisions, database design, and normal Discord Gateway lifecycle.
@@ -23,22 +25,26 @@ The binary in `src/main.rs` is a working showcase of the library.
 
 1. Install a stable Rust toolchain with support for the Rust 2024 edition.
 2. Create a Discord application and bot, then invite it to a test server with permission to send messages and use components.
-3. Enable the Message Content privileged intent in the Discord Developer Portal. The demo listens for the `!test` message.
-4. Create a `.env` file in the repository root containing:
+3. Enable the Message Content privileged intent in the Discord Developer Portal. The demo's message indexer needs it to store message content; the `/test` command itself does not.
+4. Choose a dedicated test guild. Copy its ID with Discord Developer Mode enabled. The demo registers `/test` in that guild and synchronizes it at startup.
+5. Create a `.env` file in the repository root containing:
 
 ~~~dotenv
 DISCORD_TOKEN=your_bot_token
+DISCORD_GUILD_ID=123456789012345678
 ~~~
 
-5. Run the project:
+6. Run the project:
 
 ~~~sh
 cargo run
 ~~~
 
-Send `!test` in a channel the bot can read. The demo sends a Components V2 message containing text, a Section, a Container, Buttons, a String Select, a Media Gallery, and a dynamic Frame. It also registers a Modal.
+Run `/test` in the configured guild. The bot defers the slash-command response, then edits that response into the Components V2 showcase containing text, a Section, a Container, Buttons, a String Select, a Media Gallery, and a dynamic Frame. It also registers a Modal.
 
-The demo stores routing records in `.robo-pope/routing.sqlite`. Keep the database file between restarts if you want the stored routing records to remain available.
+**Important:** command synchronization is a guild-scoped bulk overwrite. The demo owns the complete application-command collection in `DISCORD_GUILD_ID` and replaces that guild's existing commands with its registered set. Use a dedicated test guild; do not point it at a guild whose commands are managed by another system.
+
+The demo stores routing records, message history, and command audit history separately in `.robo-pope/routing.sqlite`, `.robo-pope/messages.sqlite`, and `.robo-pope/command-audit.sqlite`. Keep these files between restarts to retain their respective records.
 
 ## Use the library from another Rust project
 

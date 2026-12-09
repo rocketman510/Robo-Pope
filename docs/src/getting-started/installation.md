@@ -33,9 +33,9 @@ Robo-Pope's public surface uses Serenity types such as Http, Interaction, and co
 
 Create an application and bot in the Discord Developer Portal. Invite the bot to a test server with permissions appropriate for the messages your application sends.
 
-For the included demonstration binary, enable the **Message Content Intent** in the Developer Portal. The demo listens for the `!test` prefix in ordinary messages, so its Gateway intents include GUILDS, GUILD_MESSAGES, and MESSAGE_CONTENT.
+For the included demonstration binary, enable the **Message Content Intent** in the Developer Portal because its message indexer stores message content. The `/test` command is a real guild-scoped application command and does not depend on a message prefix. The Gateway intents still include GUILDS, GUILD_MESSAGES, and MESSAGE_CONTENT for indexing.
 
-A bot that only routes component and Modal interactions may not need message-content access. Request only the Gateway intents your application actually needs.
+The demo also needs a dedicated test guild ID. Its startup synchronization bulk-overwrites the complete application-command collection in that guild, so do not use a guild whose commands are maintained by another system. A bot that only routes component and Modal interactions may not need message-content access. Request only the Gateway intents your application actually needs.
 
 ## Configure the demo token
 
@@ -45,6 +45,7 @@ Create `.env` in the repository root:
 
 ~~~dotenv
 DISCORD_TOKEN=your_bot_token
+DISCORD_GUILD_ID=123456789012345678
 ~~~
 
 Do not commit `.env` or publish your bot token. The repository's .gitignore should be checked before adding any local secret files.
@@ -55,7 +56,7 @@ Do not commit `.env` or publish your bot token. The repository's .gitignore shou
 cargo run
 ~~~
 
-After the bot connects, send `!test` in a channel it can read. The demo sends a message with several component kinds and registers a Modal. It uses a SQLite Store at `.robo-pope/routing.sqlite`.
+After startup, the bot registers and synchronizes `/test` for `DISCORD_GUILD_ID`; run that command in the configured test guild. The command defers its initial interaction response and edits that response into the rendered Components V2 showcase. The demo uses separate SQLite files for component routing, message history, and command auditing.
 
 ## Use a durable Store in your application
 

@@ -3,6 +3,7 @@ name: Rust tests
 on:
   push:
     branches:
+      - rewrite/rust
       - rewrite/rust-red-tests
       - feature/message-indexer
       - feature/command-api

@@ -4,7 +4,8 @@ Robo-Pope's tests serve as executable behavior contracts. When changing a public
 
 ## Repository references
 
-- Public API design contract: §spec/Page API.md§.
+- Public Page API design contract: §spec/Page API.md§.
+- Application-command and audit design/implementation record: §spec/Command API Implementation Plan.md§.
 - Unit tests: §src/tests§.
 - Integration tests: §tests/framework_integration.rs§.
 - Runnable showcase: §src/main.rs§.

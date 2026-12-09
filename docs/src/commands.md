@@ -83,6 +83,32 @@ CommandInput also exposes get(name) for inspecting a normalized JSON value and a
 
 Nested subcommands and groups remain nested when converted to the input object, so Serde structs can model the selected hierarchy.
 
+## Respond with a rendered Page
+
+A command callback can return ordinary text with `ctx.reply(...)`. To return a rendered Components V2 Page, acknowledge the command promptly with `defer`, render the Page, and edit the deferred original response:
+
+~~~rust
+app.chat_input_command("showcase")
+    .description("Displays the component showcase.")
+    .on_execute(|ctx: Ctx<DemoDatabase>| async move {
+        ctx.defer().await?;
+
+        let page = ctx.app.pages.query::<DemoData>("framework-demo")?;
+        let rendered = page
+            .render(&ctx.app, DemoData {
+                username: "Discord user".to_owned(),
+                visits: 1,
+            })
+            .await?;
+
+        ctx.edit_original_response(rendered).await?;
+        Ok(())
+    })
+    .register(&app)?;
+~~~
+
+The edit replaces the deferred response with the Components V2 payload, preserving the Page's registered component callbacks. Defer before asynchronous rendering or other potentially slow work so the interaction is acknowledged within Discord's response window.
+
 ## Define context-menu commands
 
 A user command receives CommandUserTarget. It exposes the selected UserId, the resolved User, and an optional partial guild member:
@@ -131,7 +157,7 @@ Every command has its own CommandScope:
 
 Registration consumes the builder, validates the definition, and stores it in the App's local CommandRegistry. It does not make an HTTP request. The uniqueness identity is command type + name + scope, so a slash command and a context-menu command can share a name, as can definitions scoped to different guilds.
 
-Call app.sync_commands().await? after all definitions have been registered. Robo-Pope takes one stable registry snapshot, groups all command types by each command's own scope, then sends one bulk-overwrite payload per managed scope. The returned CommandSyncReport contains a result for every scope; inspect all_succeeded() and individual scope errors.
+Call app.sync_commands().await? after all definitions have been registered. If the Serenity Http client does not already have an application ID, production synchronization first fetches the current application information with the bot credentials and caches its ID on the shared Http client. It then takes one stable registry snapshot, groups all command types by each command's own scope, and sends one bulk-overwrite payload per managed scope. The returned CommandSyncReport contains a result for every scope; inspect all_succeeded() and individual scope errors.
 
 A scope remains managed after its final local command is unregistered. It can therefore be sent as an empty payload to clear old remote commands. Call app.manage_command_scope(scope) to declare ownership of a scope that currently has no commands.
 

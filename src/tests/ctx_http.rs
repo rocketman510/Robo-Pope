@@ -3,8 +3,8 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
-use serenity::all::Interaction;
-use crate::app::{App, Ctx};
+use serenity::all::{GuildId, Interaction};
+use crate::app::{App, CommandScope, Ctx};
 use crate::app::store::{derive_custom_id, MemoryStore, Store};
 use crate::page::{Button, ButtonStyle, Modal, ModalSubmission, Page, TextInputStyle};
 use super::support::{component_interaction, modal_submit_interaction, TestData};
@@ -342,4 +342,76 @@ async fn command_context_reply_uses_the_command_interaction_response_endpoint() 
     let payload: serde_json::Value = serde_json::from_str(body).unwrap();
     assert_eq!(payload["type"], 4);
     assert_eq!(payload["data"]["content"], "command response");
+}
+
+
+async fn mock_application_command_sync()
+    -> (String, tokio::task::JoinHandle<Vec<String>>)
+{
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let task = tokio::spawn(async move {
+        let responses = [
+            r#"{"id":"200","name":"robo-pope-test","icon":null,"description":"","rpc_origins":[],"bot_public":true,"bot_require_code_grant":false,"verify_key":"test"}"#,
+            "[]",
+        ];
+        let mut requests = Vec::new();
+        for body in responses {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            requests.push(read_http_request(&mut stream).await);
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            stream.write_all(response.as_bytes()).await.unwrap();
+            stream.shutdown().await.unwrap();
+        }
+        requests
+    });
+    (address, task)
+}
+
+#[tokio::test]
+async fn production_command_sync_fetches_and_caches_application_id_before_guild_overwrite() {
+    let (address, server) = mock_application_command_sync().await;
+    let http = Arc::new(
+        serenity::http::HttpBuilder::without_token()
+            .proxy(format!("http://{address}"))
+            .ratelimiter_disabled(true)
+            .build()
+    );
+    assert_eq!(http.application_id(), None);
+
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let app = App::new(http.clone(), Arc::new(()), store);
+    app.chat_input_command("test")
+        .description("A synchronization integration test.")
+        .scope(CommandScope::Guild(GuildId::new(900)))
+        .register(&app)
+        .unwrap();
+
+    let report = app.sync_commands().await.unwrap();
+    assert!(report.all_succeeded());
+    assert_eq!(report.scopes.len(), 1);
+    assert_eq!(report.scopes[0].command_count, 1);
+    assert_eq!(http.application_id(), Some(serenity::all::ApplicationId::new(200)));
+
+    let requests = server.await.unwrap();
+    assert_eq!(requests.len(), 2);
+    assert!(
+        requests[0].lines().next().unwrap().contains(
+            "GET /api/v10/oauth2/applications/@me"
+        ),
+        "the application ID should be resolved from the current application endpoint"
+    );
+    assert!(
+        requests[1].lines().next().unwrap().contains(
+            "PUT /api/v10/applications/200/guilds/900/commands"
+        ),
+        "the guild overwrite should use the cached application ID and requested guild"
+    );
+    let body = requests[1].split_once("\r\n\r\n").unwrap().1;
+    let payload: serde_json::Value = serde_json::from_str(body).unwrap();
+    assert_eq!(payload.as_array().unwrap().len(), 1);
+    assert_eq!(payload[0]["name"], "test");
 }

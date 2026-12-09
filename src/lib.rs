@@ -16,6 +16,7 @@
 //! - [`app::RenderCtx`] is supplied to dynamic render-time values and Frames.
 //! - [`app::Ctx`] is supplied to interactive execution callbacks.
 //! - `app::command` defines Discord slash, user context-menu, and message context-menu commands.
+//!   Commands are registered locally, synchronized by scope, and dispatched through typed callbacks.
 //! - `app::command_audit` stores durable command invocation outcomes in a separate SQLite database.
 //! - [`app::store::Store`] persists routing records. Callback closures remain
 //!   in the running process and are not serialized into the Store.
@@ -25,7 +26,9 @@
 //! Create an App with a Serenity HTTP client, your application's database
 //! aggregate, and a Store. Build a Page with one data type, register it, and
 //! render it with a value of that type. Send the resulting
-//! [`page::RenderedMessage`] using Serenity. Your Gateway event handler must
+//! [`page::RenderedMessage`] using Serenity. Application commands can be
+//! registered on the same App, synchronized with [`app::App::sync_commands`],
+//! and dispatched through the same interaction router. Your Gateway event handler must
 //! forward incoming interactions to [`app::App::dispatch_interaction`] or use
 //! [`app::handler::AppHandler`].
 //!

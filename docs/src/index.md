@@ -12,6 +12,7 @@ This book explains how to use the library and how its implementation behaves. It
 - Want to understand the type model? Read [App, Page, and data](concepts/lifecycle.md).
 - Building a component-heavy interface? Start with [Components](components/README.md).
 - Handling callbacks or forms? Read [Interaction contexts](interactions.md) and [Modals](modals/README.md).
+- Building slash or context-menu commands? Read [Application commands](commands.md).
 - Deploying a bot? Read [Persistence and routing](persistence.md).
 
 ## The central lifecycle

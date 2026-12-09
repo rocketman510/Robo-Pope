@@ -1,8 +1,10 @@
 # Command API and Audit System: Implementation Plan
 
-**Status:** Implemented on `feature/command-api`. See §16 for delivered phases, verification evidence, and explicit deferrals.
+**Status:** Implemented on `feature/command-api` and merged into `rewrite/rust`. See §16 for delivered phases, verification evidence, integration notes, and explicit deferrals.
 
-**Target branch:** feature/command-api
+**Implementation branch:** `feature/command-api` (merged through PR #32).
+
+**Current integration branch:** `rewrite/rust`.
 
 **Primary goal:** Add a first-class Discord application-command system to Robo-Pope that makes it straightforward to define, register, synchronize, dispatch, and audit slash commands and context-menu commands. The design must preserve Discord's actual command model, fit the existing App, Page, Modal, registry, and Ctx architecture, and provide a durable foundation for future moderation features without prematurely implementing a guild-specific authorization system or database-defined custom commands.
 
@@ -46,7 +48,7 @@ These features may be considered later. Their likely requirements should not for
 
 ## 3. Repository architecture and existing constraints
 
-The implementation must be based on the current feature/message-indexer branch, not a generic Serenity example.
+The original implementation was developed against `feature/message-indexer`, delivered on `feature/command-api`, and merged into `rewrite/rust`. Follow-on work must inspect the current `rewrite/rust` source rather than relying on an older feature-branch snapshot.
 
 Relevant existing architecture:
 
@@ -869,8 +871,16 @@ These items remain outside the first end-to-end milestone, consistent with the p
 
 ### 16.7 Verification status
 
-The branch's GitHub Actions workflow runs `cargo test --all-targets`, Rust documentation tests, API documentation generation, and the mdBook build. A complete successful run was observed at commit `c77616a85a1c44011f857d36619cd1bf0592d822`: **236 tests passed**, including all-target tests and integration tests; Rust documentation tests, API documentation generation, and the mdBook user-guide build also succeeded.
+The feature implementation passed the repository workflow at commit `c77616a85a1c44011f857d36619cd1bf0592d822`: **236 tests passed**, including all-target tests and integration tests; Rust documentation tests, API documentation generation, and the mdBook user-guide build also succeeded. The completion-record commit `b9cd99694aab0be07932482c3aea74065b0c8fed` changed only this plan document.
 
-The later specification-record commit `7581d661a0471c6dd4714de677a9dd7623812cba` changed only this plan document; it did not change executable source, tests, or the mdBook guide. A workflow for that documentation-only update was started and should be checked before merging.
+The implementation was merged into `rewrite/rust` by PR #32, merge commit `182f57da1c607055738370ea73f35f7028fe8fe0`. The former workflow push filter omitted `rewrite/rust`, so merge-commit validation depended on the successful pull-request workflow. The post-merge integration commit adds `rewrite/rust` to the push trigger so direct commits to the integration branch receive the same test, rustdoc, API-doc, and mdBook checks.
 
-**Overall disposition:** The ordinary command API and durable audit milestone is implemented. Autocomplete callback execution and the separately listed future systems remain explicit deferrals, not hidden claims of completion.
+### 16.8 Post-merge demonstration integration
+
+The runnable binary registers a guild-scoped `/test` chat-input command that renders the existing framework showcase Page. It defers the initial command response before rendering, then edits that deferred response into the Components V2 message. The command therefore exercises the same central command dispatcher, audit lifecycle, and Page interaction routing exposed to library consumers.
+
+The demo requires `DISCORD_GUILD_ID` and synchronizes only that guild scope. This is deliberately narrower than a global overwrite, but it still replaces all application commands in the configured guild. That guild must be dedicated to the demo or otherwise fully owned by it. The message Gateway events remain enabled for the message indexer; the privileged Message Content intent is required for indexing and is no longer used to recognize `/test`.
+
+Production synchronization now resolves the current application ID through Serenity's authenticated current-application endpoint when the `Http` client does not already have one, then caches it on the shared client before issuing command overwrites. This is required because Serenity's global and guild command endpoints require that application ID; mock transport tests alone did not exercise this production precondition.
+
+**Overall disposition:** The ordinary command API and durable audit milestone is implemented and integrated. Autocomplete callback execution and the separately listed future systems remain explicit deferrals, not hidden claims of completion.

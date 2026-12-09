@@ -944,6 +944,17 @@ impl CommandSyncTransport for SerenityCommandSyncTransport {
 /// This is a bulk overwrite operation. Robo-Pope must own the complete command
 /// collection in every scope it manages, because Discord removes omitted commands.
 pub async fn sync_commands<D: Clone + Send + Sync + 'static>(app: &App<D>) -> anyhow::Result<CommandSyncReport> {
+    // Serenity's command endpoints require an application ID on Http. Resolve it
+    // from the authenticated bot connection once, then cache it for command
+    // synchronization and interaction webhook responses.
+    if app.http.application_id().is_none() {
+        let application = app.http.get_current_application_info().await
+            .map_err(|error| anyhow::anyhow!(
+                "Failed to resolve the Discord application ID before command synchronization: {error}"
+            ))?;
+        app.http.set_application_id(application.id);
+    }
+
     let transport = SerenityCommandSyncTransport::new(app.http.clone());
     sync_commands_with_transport(app, &transport).await
 }

@@ -9,8 +9,8 @@ use anyhow::Context as _;
 use serde::{Deserialize, Serialize};
 use serenity::{
     all::{
-        Context, CreateMessage, EventHandler, FullEvent, GatewayIntents, Http,
-        Message, MessageFlags, Reaction, Timestamp, Token,
+        Context, EventHandler, FullEvent, GatewayIntents, GuildId, Http, Interaction,
+        Message, Reaction, Timestamp, Token,
     },
     async_trait,
     Client,
@@ -20,7 +20,7 @@ use robo_pope::{
     app::{
         message_indexer::{message_to_input, MessageDatabase, MessageIndexer, MessageInteractionInput},
         store::{SqliteStore, Store},
-        App, Ctx, RenderCtx, SqliteAuditStore,
+        App, CommandScope, Ctx, RenderCtx, SqliteAuditStore,
     },
     page::{
         Button, ButtonStyle, Container, Element, LinkButton, MediaGallery, Modal,
@@ -186,6 +186,39 @@ fn register_demo_modal(app: &App<DemoDatabase>) -> anyhow::Result<()> {
     Ok(())
 }
 
+fn register_demo_command(app: &App<DemoDatabase>, guild_id: GuildId) -> anyhow::Result<()> {
+    app.chat_input_command("test")
+        .description("Displays the Robo-Pope framework showcase.")
+        .scope(CommandScope::Guild(guild_id))
+        .on_execute(|ctx: Ctx<DemoDatabase>| async move {
+            let username = match ctx.interaction.as_ref() {
+                Interaction::Command(command) => command.user.name.clone(),
+                _ => anyhow::bail!("The framework showcase requires a chat-input command"),
+            };
+
+            // Acknowledge promptly, then replace the deferred response with the Page.
+            ctx.defer().await?;
+
+            let page = ctx.app.pages.query::<DemoData>("framework-demo")?;
+            let rendered = page
+                .render(
+                    &ctx.app,
+                    DemoData {
+                        username,
+                        visits: 1,
+                    },
+                )
+                .await?;
+
+            ctx.edit_original_response(rendered).await?;
+            Ok(())
+        })
+        .register(app)?;
+
+    println!("Registered demo slash command /test for guild {guild_id}.");
+    Ok(())
+}
+
 struct DemoHandler {
     app: App<DemoDatabase>,
     indexing_started: Arc<AtomicBool>,
@@ -347,7 +380,7 @@ impl EventHandler for DemoHandler {
         match event {
             FullEvent::Ready { data_about_bot, .. } => {
                 println!("{} is connected.", data_about_bot.user.name);
-                println!("Send !test in a channel I can read.");
+                println!("Use /test in the configured demo guild to open the framework showcase.");
 
                 if self.indexing_started.compare_exchange(
                     false, true, Ordering::AcqRel, Ordering::Acquire,
@@ -375,49 +408,9 @@ impl EventHandler for DemoHandler {
             }
 
             FullEvent::Message { new_message, .. } => {
-                // Persist every message, including bot messages. The demo command
-                // is intentionally handled only after the indexer sees the event.
+                // The message indexer continues to consume Gateway messages.
+                // The framework showcase is served exclusively by /test.
                 self.store_new_message(new_message).await;
-
-                if new_message.author.bot() || new_message.content.trim() != "!test" {
-                    return;
-                }
-
-                let data = DemoData {
-                    username: new_message.author.name.to_string(),
-                    visits: 1,
-                };
-
-                let page = match self.app.pages.query::<DemoData>("framework-demo") {
-                    Ok(page) => page,
-                    Err(error) => {
-                        eprintln!("Failed to query demo Page: {error:#}");
-                        return;
-                    }
-                };
-
-                let rendered = match page.render(&self.app, data).await {
-                    Ok(rendered) => rendered,
-                    Err(error) => {
-                        eprintln!("Failed to render demo Page: {error:#}");
-                        return;
-                    }
-                };
-
-                let response = CreateMessage::new()
-                    .components(rendered.into_components())
-                    .flags(MessageFlags::from_bits_retain(1 << 15))
-                    .reference_message(new_message);
-
-                if let Err(error) = new_message
-                    .channel_id
-                    .send_message(&ctx.http, response)
-                    .await
-                {
-                    eprintln!("Failed to send demo Page: {error}");
-                } else {
-                    println!("Demo Page sent successfully.");
-                }
             }
 
             FullEvent::MessageUpdate { old_if_available, event, .. } => {
@@ -491,8 +484,30 @@ async fn main() -> anyhow::Result<()> {
     let audit_store = Arc::new(SqliteAuditStore::open(".robo-pope/command-audit.sqlite").await?);
     let app = App::new(http, database, store).with_audit_store(audit_store);
 
+    let guild_id = std::env::var("DISCORD_GUILD_ID")
+        .context("Could not load DISCORD_GUILD_ID; set it to your dedicated demo guild ID")?
+        .parse::<u64>()
+        .context("DISCORD_GUILD_ID must be a numeric Discord guild ID")?;
+    anyhow::ensure!(guild_id != 0, "DISCORD_GUILD_ID must be nonzero");
+    let guild_id = GuildId::new(guild_id);
+
     register_demo_page(&app)?;
     register_demo_modal(&app)?;
+    register_demo_command(&app, guild_id)?;
+
+    // Guild command synchronization is a bulk overwrite. Use a dedicated test
+    // guild whose complete application-command collection belongs to this demo.
+    let sync_report = app.sync_commands().await?;
+    let sync_errors = sync_report.scopes.iter()
+        .filter_map(|scope| scope.error.as_ref())
+        .cloned()
+        .collect::<Vec<_>>();
+    anyhow::ensure!(
+        sync_errors.is_empty(),
+        "Failed to synchronize demo application commands: {}",
+        sync_errors.join("; ")
+    );
+    println!("Synchronized /test in guild {guild_id}.");
 
     let intents = GatewayIntents::GUILDS
         | GatewayIntents::GUILD_MESSAGES
@@ -505,7 +520,7 @@ async fn main() -> anyhow::Result<()> {
         .context("Failed to create the Serenity client")?;
 
     println!("Connecting Robo-Pope to Discord...");
-    println!("The Message Content privileged intent must be enabled for !test.");
+    println!("The Message Content privileged intent is required by the message indexer.");
     client
         .start()
         .await
