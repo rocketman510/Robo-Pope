@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
-use serenity::all::{CommandType, CreateCommand, GuildId};
+use serenity::all::{ChannelType, CommandType, CreateCommand, GuildId};
 
 use crate::app::command::{
     AuditInvocation, AuditOutcome, CommandOption, CommandOptionKind, CommandScope,
@@ -993,4 +993,61 @@ async fn audit_history_survives_rebuilding_the_separate_message_database() {
     let _ = std::fs::remove_file(&audit_path);
     let _ = std::fs::remove_file(format!("{}-wal", audit_path.display()));
     let _ = std::fs::remove_file(format!("{}-shm", audit_path.display()));
+}
+
+
+#[tokio::test]
+async fn channel_option_enforces_the_registered_channel_type_restrictions() {
+    let audit = Arc::new(SqliteAuditStore::open(":memory:").await.unwrap());
+    let app = support::app().with_audit_store(audit.clone());
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let callback_calls = calls.clone();
+
+    app.chat_input_command("channel-check")
+        .description("Accepts only text channels.")
+        .add_option(
+            CommandOption::new(
+                CommandOptionKind::Channel,
+                "destination",
+                "A text channel.",
+            )
+            .required(true)
+            .channel_types([ChannelType::Text]),
+        )
+        .on_execute_with_input(move |_ctx: Ctx<Arc<()>>, _input| {
+            let calls = callback_calls.clone();
+            async move {
+                calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            }
+        })
+        .register(&app)
+        .unwrap();
+
+    let allowed = command_interaction(
+        "900000000000000301", "800000000000000301", "channel-check",
+        1, Some("900"), None,
+        serde_json::json!([{"name":"destination","type":7,"value":"301"}]),
+        serde_json::json!({
+            "channels": {
+                "301": {"id":"301","type":0,"guild_id":"900","name":"text"}
+            }
+        }),
+    );
+    app.dispatch_interaction(allowed).await.unwrap();
+
+    let disallowed = command_interaction(
+        "900000000000000302", "800000000000000302", "channel-check",
+        1, Some("900"), None,
+        serde_json::json!([{"name":"destination","type":7,"value":"302"}]),
+        serde_json::json!({
+            "channels": {
+                "302": {"id":"302","type":2,"guild_id":"900","name":"voice"}
+            }
+        }),
+    );
+    assert!(app.dispatch_interaction(disallowed).await.is_err());
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert!(audit.find_invocation("900000000000000301").await.unwrap().is_some());
+    assert!(audit.find_invocation("900000000000000302").await.unwrap().is_none());
 }
