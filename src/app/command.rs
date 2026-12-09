@@ -11,9 +11,10 @@ use std::sync::{Arc, RwLock};
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use serenity::all::{
-    ChannelType, Command as SerenityCommand, CommandOptionType, CommandType, CreateCommand,
-    CreateCommandOption, GuildId, InstallationContext, InteractionContext, Permissions,
-    ResolvedTarget,
+    Attachment, AttachmentId, ChannelId, ChannelType, Command as SerenityCommand, CommandData,
+    CommandDataResolved, CommandOptionType, CommandType, CreateCommand, CreateCommandOption,
+    GenericInteractionChannel, GuildId, InstallationContext, InteractionContext, Permissions,
+    ResolvedTarget, Role, RoleId, User, UserId,
 };
 
 use crate::app::{App, BoxFuture, Ctx};
@@ -377,6 +378,7 @@ impl CommandMetadata {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CommandInput {
     values: Map<String, Value>,
+    resolved: CommandDataResolved,
 }
 impl CommandInput {
     /// Reads one named option.
@@ -390,8 +392,29 @@ impl CommandInput {
     /// Returns the normalized option object as JSON.
     pub fn as_json(&self) -> Value { Value::Object(self.values.clone()) }
 
-    fn from_command_options(options: &[serenity::all::CommandDataOption]) -> anyhow::Result<Self> {
-        let serialized = serde_json::to_value(options)?;
+    /// Returns the Discord-resolved user referenced by an option.
+    pub fn resolved_user(&self, id: UserId) -> Option<&User> { self.resolved.users.get(&id) }
+
+    /// Returns the Discord-resolved role referenced by an option.
+    pub fn resolved_role(&self, id: RoleId) -> Option<&Role> { self.resolved.roles.get(&id) }
+
+    /// Returns the Discord-resolved channel referenced by an option.
+    pub fn resolved_channel(&self, id: ChannelId) -> Option<&GenericInteractionChannel> {
+        self.resolved.channels.get(&id.widen())
+    }
+
+    /// Returns the Discord-resolved attachment referenced by an option.
+    pub fn resolved_attachment(&self, id: AttachmentId) -> Option<&Attachment> {
+        self.resolved.attachments.get(&id)
+    }
+
+    /// Returns the partial guild member for a resolved user, when Discord supplied one.
+    pub fn resolved_member(&self, id: UserId) -> Option<&serenity::all::PartialMember> {
+        self.resolved.members.get(&id)
+    }
+
+    fn from_command_data(data: &CommandData) -> anyhow::Result<Self> {
+        let serialized = serde_json::to_value(&data.options)?;
         let array = serialized.as_array()
             .ok_or_else(|| anyhow::anyhow!("Discord command options were not an array"))?;
         let mut values = Map::new();
@@ -407,7 +430,7 @@ impl CommandInput {
             anyhow::ensure!(!values.contains_key(name), "Duplicate Discord command option '{name}'");
             values.insert(name.to_owned(), value);
         }
-        Ok(Self { values })
+        Ok(Self { values, resolved: data.resolved.clone() })
     }
 
     fn from_json_option_array(array: &[Value]) -> anyhow::Result<Value> {
@@ -822,36 +845,99 @@ impl CommandSyncReport {
     pub fn all_succeeded(&self) -> bool { self.scopes.iter().all(|result| result.error.is_none()) }
 }
 
+/// Boundary for testing command publication without a live Discord connection.
+pub trait CommandSyncTransport: Send + Sync {
+    fn bulk_overwrite_global<'a>(
+        &'a self,
+        commands: Vec<CreateCommand<'static>>,
+    ) -> BoxFuture<'a, anyhow::Result<()>>;
+
+    fn bulk_overwrite_guild<'a>(
+        &'a self,
+        guild_id: GuildId,
+        commands: Vec<CreateCommand<'static>>,
+    ) -> BoxFuture<'a, anyhow::Result<()>>;
+}
+
+/// Production command synchronization transport backed by Serenity's HTTP client.
+pub struct SerenityCommandSyncTransport {
+    http: Arc<serenity::all::Http>,
+}
+impl SerenityCommandSyncTransport {
+    pub fn new(http: Arc<serenity::all::Http>) -> Self { Self { http } }
+}
+impl CommandSyncTransport for SerenityCommandSyncTransport {
+    fn bulk_overwrite_global<'a>(
+        &'a self,
+        commands: Vec<CreateCommand<'static>>,
+    ) -> BoxFuture<'a, anyhow::Result<()>> {
+        Box::pin(async move {
+            SerenityCommand::set_global_commands(&self.http, &commands).await?;
+            Ok(())
+        })
+    }
+
+    fn bulk_overwrite_guild<'a>(
+        &'a self,
+        guild_id: GuildId,
+        commands: Vec<CreateCommand<'static>>,
+    ) -> BoxFuture<'a, anyhow::Result<()>> {
+        Box::pin(async move {
+            guild_id.set_commands(&self.http, &commands).await?;
+            Ok(())
+        })
+    }
+}
+
 /// Publishes all registered command types grouped by their own registration scopes.
 ///
 /// This is a bulk overwrite operation. Robo-Pope must own the complete command
 /// collection in every scope it manages, because Discord removes omitted commands.
 pub async fn sync_commands<D: Clone + Send + Sync + 'static>(app: &App<D>) -> anyhow::Result<CommandSyncReport> {
+    let transport = SerenityCommandSyncTransport::new(app.http.clone());
+    sync_commands_with_transport(app, &transport).await
+}
+
+/// Executes the production scope grouping and payload logic against a testable transport.
+pub async fn sync_commands_with_transport<D, T>(
+    app: &App<D>,
+    transport: &T,
+) -> anyhow::Result<CommandSyncReport>
+where
+    D: Clone + Send + Sync + 'static,
+    T: CommandSyncTransport,
+{
     let definitions = app.commands.snapshot()?;
     let mut grouped: HashMap<CommandScope, Vec<Arc<CommandDefinition<D>>>> = HashMap::new();
     for registered in definitions {
         grouped.entry(registered.definition.metadata.scope)
-            .or_default().push(registered.definition);
+            .or_default()
+            .push(registered.definition);
     }
-    for scope in app.commands.managed_scopes()? { grouped.entry(scope).or_default(); }
+    for scope in app.commands.managed_scopes()? {
+        grouped.entry(scope).or_default();
+    }
     let mut scopes: Vec<_> = grouped.into_iter().collect();
     scopes.sort_by_key(|(scope, _)| scope.sort_key());
 
     let mut report = CommandSyncReport::default();
-    for (scope, definitions) in scopes {
-        let mut definitions = definitions;
-        definitions.sort_by(|left, right| left.metadata.name.cmp(&right.metadata.name)
-            .then_with(|| left.kind.cmp(&right.kind)));
-        let commands: Vec<_> = definitions.iter().map(|definition| definition.to_serenity()).collect();
+    for (scope, mut definitions) in scopes {
+        definitions.sort_by(|left, right| {
+            left.metadata.name.cmp(&right.metadata.name)
+                .then_with(|| left.kind.cmp(&right.kind))
+        });
+        let commands: Vec<_> = definitions.iter()
+            .map(|definition| definition.to_serenity())
+            .collect();
         let command_count = commands.len();
         let result = match scope {
-            CommandScope::Global =>
-                SerenityCommand::set_global_commands(&app.http, &commands).await.map(|_| ()),
-            CommandScope::Guild(guild_id) =>
-                guild_id.set_commands(&app.http, &commands).await.map(|_| ()),
+            CommandScope::Global => transport.bulk_overwrite_global(commands).await,
+            CommandScope::Guild(guild_id) => transport.bulk_overwrite_guild(guild_id, commands).await,
         };
         report.scopes.push(CommandScopeSyncResult {
-            scope, command_count, error: result.err().map(|error| error.to_string()),
+            scope,
+            command_count,
+            error: result.err().map(|error| format!("{error:#}")),
         });
     }
     Ok(report)
@@ -938,7 +1024,7 @@ pub(crate) async fn dispatch_command<D: Clone + Send + Sync + 'static>(
 
     let event = match interaction.data.kind {
         CommandType::ChatInput => {
-            let input = CommandInput::from_command_options(&interaction.data.options)?;
+            let input = CommandInput::from_command_data(&interaction.data)?;
             validate_runtime_options(&definition.options, &input.values)?;
             validate_resolved_entities(&interaction.data.options())?;
             CommandEvent::ChatInput(input)
