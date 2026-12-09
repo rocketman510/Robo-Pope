@@ -375,7 +375,7 @@ impl CommandMetadata {
 }
 
 /// A slash command's typed submitted option data.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone)]
 pub struct CommandInput {
     values: Map<String, Value>,
     resolved: CommandDataResolved,
@@ -463,7 +463,7 @@ pub struct CommandUserTarget {
 #[derive(Debug, Clone)]
 pub struct CommandMessageTarget {
     pub id: serenity::all::MessageId,
-    pub channel_id: serenity::all::ChannelId,
+    pub channel_id: serenity::all::GenericChannelId,
     pub guild_id: Option<GuildId>,
     pub author_id: serenity::all::UserId,
     pub message: serenity::all::Message,
@@ -1038,7 +1038,7 @@ pub(crate) async fn dispatch_command<D: Clone + Send + Sync + 'static>(
         CommandType::Message => match interaction.data.target() {
             Some(ResolvedTarget::Message(message)) => CommandEvent::Message(CommandMessageTarget {
                 id: message.id,
-                channel_id: message.channel_id.widen(),
+                channel_id: message.channel_id,
                 guild_id: message.guild_id,
                 author_id: message.author.id,
                 message: message.clone(),
