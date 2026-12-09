@@ -869,8 +869,8 @@ These items remain outside the first end-to-end milestone, consistent with the p
 
 ### 16.7 Verification status
 
-The branch's GitHub Actions workflow runs `cargo test --all-targets`, Rust documentation tests, API documentation generation, and the mdBook build. A complete successful run was observed at commit `21988ed15d5f889d9b07fb17b6b034639ff841bb`: 233 unit tests passed, and the integration, documentation-test, API-doc, and user-guide build steps all succeeded.
+The branch's GitHub Actions workflow runs `cargo test --all-targets`, Rust documentation tests, API documentation generation, and the mdBook build. A complete successful run was observed at commit `c77616a85a1c44011f857d36619cd1bf0592d822`: **236 tests passed**, including all-target tests and integration tests; Rust documentation tests, API documentation generation, and the mdBook user-guide build also succeeded.
 
-Additional channel-type, audit-finalization, and command-response HTTP regression tests were added afterward. The verification run for the final implementation must therefore be checked against the branch's latest commit rather than relying only on the earlier successful run.
+The later specification-record commit `7581d661a0471c6dd4714de677a9dd7623812cba` changed only this plan document; it did not change executable source, tests, or the mdBook guide. A workflow for that documentation-only update was started and should be checked before merging.
 
 **Overall disposition:** The ordinary command API and durable audit milestone is implemented. Autocomplete callback execution and the separately listed future systems remain explicit deferrals, not hidden claims of completion.
