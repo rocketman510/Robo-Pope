@@ -124,8 +124,11 @@ impl AuditInvocation {
     fn validate(&self) -> anyhow::Result<()> {
         fn valid_id(value: &str, field: &str) -> anyhow::Result<()> {
             anyhow::ensure!(
-                !value.is_empty() && value.len() <= 32 && value.bytes().all(|b| b.is_ascii_digit()),
-                "{field} must be a decimal Discord snowflake"
+                !value.is_empty()
+                    && value.len() <= 20
+                    && value.bytes().all(|b| b.is_ascii_digit())
+                    && value.parse::<u64>().is_ok(),
+                "{field} must be a valid unsigned 64-bit Discord snowflake"
             );
             Ok(())
         }
