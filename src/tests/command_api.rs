@@ -680,3 +680,205 @@ async fn callback_failure_is_recorded_and_duplicate_interaction_does_not_execute
     assert_eq!(stored.error_code.as_deref(), Some("callback_error"));
     assert!(!stored.error_code.as_deref().unwrap().contains("private callback detail"));
 }
+
+
+struct FailingAuditStore;
+
+impl CommandAuditStore for FailingAuditStore {
+    fn begin_invocation<'a>(
+        &'a self,
+        _invocation: AuditInvocation,
+    ) -> BoxFuture<'a, anyhow::Result<()>> {
+        Box::pin(async { anyhow::bail!("audit database unavailable") })
+    }
+
+    fn finish_invocation<'a>(
+        &'a self,
+        _interaction_id: &'a str,
+        _outcome: AuditOutcome,
+        _completed_at: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<()>> {
+        Box::pin(async { anyhow::bail!("audit database unavailable") })
+    }
+
+    fn find_invocation<'a>(
+        &'a self,
+        _interaction_id: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<Option<AuditInvocation>>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+#[tokio::test]
+async fn audit_insert_failure_prevents_callback_execution() {
+    let app = support::app().with_audit_store(Arc::new(FailingAuditStore));
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let callback_calls = calls.clone();
+
+    app.chat_input_command("protected")
+        .description("Requires durable audit.")
+        .on_execute(move |_ctx: Ctx<Arc<()>>| {
+            let calls = callback_calls.clone();
+            async move {
+                calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            }
+        })
+        .register(&app)
+        .unwrap();
+
+    let interaction = command_interaction(
+        "900000000000000107", "800000000000000107", "protected",
+        1, None, None, serde_json::json!([]), serde_json::json!({}),
+    );
+
+    let error = app.dispatch_interaction(interaction).await.unwrap_err();
+    assert!(format!("{error:#}").contains("audit database unavailable"));
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn guild_only_command_never_matches_another_guild() {
+    let app = support::app().with_audit_store(
+        Arc::new(SqliteAuditStore::open(":memory:").await.unwrap())
+    );
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let callback_calls = calls.clone();
+
+    app.chat_input_command("guild-only")
+        .description("Only available in guild 900.")
+        .scope(CommandScope::Guild(GuildId::new(900)))
+        .on_execute(move |_ctx: Ctx<Arc<()>>| {
+            let calls = callback_calls.clone();
+            async move {
+                calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            }
+        })
+        .register(&app)
+        .unwrap();
+
+    let foreign_guild = command_interaction(
+        "900000000000000108", "800000000000000108", "guild-only",
+        1, Some("901"), None, serde_json::json!([]), serde_json::json!({}),
+    );
+
+    assert!(app.dispatch_interaction(foreign_guild).await.is_err());
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn malformed_or_mismatched_option_types_are_rejected_before_audit_and_callback() {
+    let audit = Arc::new(SqliteAuditStore::open(":memory:").await.unwrap());
+    let app = support::app().with_audit_store(audit.clone());
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let callback_calls = calls.clone();
+
+    app.chat_input_command("typed")
+        .description("Expects a string.")
+        .add_option(
+            CommandOption::new(CommandOptionKind::String, "text", "Text value.")
+                .required(true),
+        )
+        .on_execute_with_input(move |_ctx: Ctx<Arc<()>>, _input| {
+            let calls = callback_calls.clone();
+            async move {
+                calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            }
+        })
+        .register(&app)
+        .unwrap();
+
+    let wrong_type = command_interaction(
+        "900000000000000109", "800000000000000109", "typed",
+        1, None, None,
+        serde_json::json!([{"name":"text","type":4,"value":42}]),
+        serde_json::json!({}),
+    );
+    assert!(app.dispatch_interaction(wrong_type).await.is_err());
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(audit.find_invocation("900000000000000109").await.unwrap().is_none());
+
+    let missing_required = command_interaction(
+        "900000000000000110", "800000000000000110", "typed",
+        1, None, None, serde_json::json!([]), serde_json::json!({}),
+    );
+    assert!(app.dispatch_interaction(missing_required).await.is_err());
+    assert!(audit.find_invocation("900000000000000110").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn forged_context_menu_target_id_cannot_resolve_an_unrelated_user() {
+    let audit = Arc::new(SqliteAuditStore::open(":memory:").await.unwrap());
+    let app = support::app().with_audit_store(audit.clone());
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let callback_calls = calls.clone();
+
+    app.user_command("Inspect")
+        .on_execute(move |_ctx: Ctx<Arc<()>>, _target| {
+            let calls = callback_calls.clone();
+            async move {
+                calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            }
+        })
+        .register(&app)
+        .unwrap();
+
+    let unrelated_user = serde_json::json!({
+        "id": "702",
+        "username": "unrelated-user",
+        "discriminator": "0",
+        "global_name": null,
+        "avatar": null
+    });
+    let forged_target = command_interaction(
+        "900000000000000111", "800000000000000111", "Inspect",
+        2, Some("900"), Some("701"), serde_json::json!([]),
+        serde_json::json!({"users":{"702":unrelated_user}}),
+    );
+
+    assert!(app.dispatch_interaction(forged_target).await.is_err());
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(audit.find_invocation("900000000000000111").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn concurrent_duplicate_interactions_execute_at_most_once() {
+    let audit = Arc::new(SqliteAuditStore::open(":memory:").await.unwrap());
+    let app = support::app().with_audit_store(audit.clone());
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let callback_calls = calls.clone();
+
+    app.chat_input_command("once")
+        .description("Runs at most once per interaction.")
+        .on_execute(move |_ctx: Ctx<Arc<()>>| {
+            let calls = callback_calls.clone();
+            async move {
+                calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                tokio::task::yield_now().await;
+                Ok(())
+            }
+        })
+        .register(&app)
+        .unwrap();
+
+    let first = command_interaction(
+        "900000000000000112", "800000000000000112", "once",
+        1, None, None, serde_json::json!([]), serde_json::json!({}),
+    );
+    let second = command_interaction(
+        "900000000000000112", "800000000000000112", "once",
+        1, None, None, serde_json::json!([]), serde_json::json!({}),
+    );
+
+    let (first_result, second_result) = tokio::join!(
+        app.dispatch_interaction(first),
+        app.dispatch_interaction(second),
+    );
+    assert_ne!(first_result.is_ok(), second_result.is_ok());
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let stored = audit.find_invocation("900000000000000112").await.unwrap().unwrap();
+    assert_eq!(stored.status, CommandExecutionStatus::Succeeded);
+}
