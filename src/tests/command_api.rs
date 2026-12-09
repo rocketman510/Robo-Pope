@@ -1051,3 +1051,76 @@ async fn channel_option_enforces_the_registered_channel_type_restrictions() {
     assert!(audit.find_invocation("900000000000000301").await.unwrap().is_some());
     assert!(audit.find_invocation("900000000000000302").await.unwrap().is_none());
 }
+
+
+struct FailingFinishAuditStore {
+    invocation: Mutex<Option<AuditInvocation>>,
+}
+
+impl CommandAuditStore for FailingFinishAuditStore {
+    fn begin_invocation<'a>(
+        &'a self,
+        invocation: AuditInvocation,
+    ) -> BoxFuture<'a, anyhow::Result<()>> {
+        Box::pin(async move {
+            *self.invocation.lock()
+                .map_err(|_| anyhow::anyhow!("test audit lock was poisoned"))? = Some(invocation);
+            Ok(())
+        })
+    }
+
+    fn finish_invocation<'a>(
+        &'a self,
+        _interaction_id: &'a str,
+        _outcome: AuditOutcome,
+        _completed_at: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<()>> {
+        Box::pin(async { anyhow::bail!("simulated audit finalization outage") })
+    }
+
+    fn find_invocation<'a>(
+        &'a self,
+        _interaction_id: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<Option<AuditInvocation>>> {
+        Box::pin(async move {
+            Ok(self.invocation.lock()
+                .map_err(|_| anyhow::anyhow!("test audit lock was poisoned"))?
+                .clone())
+        })
+    }
+}
+
+#[tokio::test]
+async fn audit_finalization_failure_is_reported_without_erasing_pending_invocation() {
+    let audit = Arc::new(FailingFinishAuditStore {
+        invocation: Mutex::new(None),
+    });
+    let app = support::app().with_audit_store(audit.clone());
+    let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let callback_calls = calls.clone();
+
+    app.chat_input_command("audit-finalize")
+        .description("Tests a final audit write outage.")
+        .on_execute(move |_ctx: Ctx<Arc<()>>| {
+            let calls = callback_calls.clone();
+            async move {
+                calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                Ok(())
+            }
+        })
+        .register(&app)
+        .unwrap();
+
+    let interaction = command_interaction(
+        "900000000000000401", "800000000000000401", "audit-finalize",
+        1, None, None, serde_json::json!([]), serde_json::json!({}),
+    );
+    let error = app.dispatch_interaction(interaction).await.unwrap_err();
+
+    assert!(format!("{error:#}").contains("audit finalization failed"));
+    assert!(format!("{error:#}").contains("simulated audit finalization outage"));
+    assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
+    let pending = audit.find_invocation("900000000000000401").await.unwrap().unwrap();
+    assert_eq!(pending.status, CommandExecutionStatus::Pending);
+    assert!(pending.completed_at.is_none());
+}
