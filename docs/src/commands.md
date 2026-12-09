@@ -118,9 +118,9 @@ Context-menu commands do not have slash descriptions or slash options. Their bui
 
 CommandOption::new takes a CommandOptionKind, a Discord option name, and a description. Primitive types include string, integer, number, boolean, user, channel, role, mentionable, and attachment. SubCommand nodes contain primitive options; SubCommandGroup nodes contain subcommands.
 
-Definitions are validated locally before registration. Validation enforces Discord's option count and nesting constraints, required-before-optional ordering, matching choice types, choices/autocomplete exclusivity, and compatible length, numeric, and channel-type restrictions.
+Definitions are validated locally before registration. Validation enforces Discord's option count and nesting constraints, required-before-optional ordering, matching choice types, choices/autocomplete exclusivity, and compatible length, numeric, and channel-type restrictions. Numeric choices must also fall within the option's configured minimum and maximum. At dispatch, Robo-Pope rechecks received option names and types, required values, numeric/string bounds, declared choices, resolved entities, and the actual type of resolved channel options.
 
-An option can use static choices or autocomplete, but not both. Autocomplete callbacks are not part of ordinary command execution in this initial implementation. An incoming autocomplete interaction is explicitly rejected by the ordinary command router rather than being run as an execution callback.
+An option can use static choices or autocomplete, but not both. String, integer, and number choice display names can be localized with the corresponding localized choice builder methods. Autocomplete callbacks are not part of ordinary command execution in this initial implementation. An incoming autocomplete interaction is explicitly rejected by the ordinary command router rather than being run as an execution callback.
 
 ## Scope and synchronization
 
