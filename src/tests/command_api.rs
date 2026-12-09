@@ -5,7 +5,7 @@ use serenity::all::{CommandType, CreateCommand, GuildId};
 
 use crate::app::command::{
     AuditInvocation, AuditOutcome, CommandOption, CommandOptionKind, CommandScope,
-    CommandExecutionStatus, CommandSyncTransport, SqliteAuditStore,
+    CommandAuditStore, CommandExecutionStatus, CommandSyncTransport, SqliteAuditStore,
 };
 use crate::app::context::Ctx;
 use crate::app::BoxFuture;
