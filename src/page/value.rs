@@ -59,11 +59,15 @@ pub trait IntoValue<V, T, D = Arc<()>> {
 }
 
 impl<V, T, D> IntoValue<V, T, D> for Value<V, T, D> {
-    fn into_value(self) -> Value<V, T, D> { self }
+    fn into_value(self) -> Value<V, T, D> {
+        self
+    }
 }
 
 impl<V, T, D> IntoValue<V, T, D> for Dynamic<V, T, D> {
-    fn into_value(self) -> Value<V, T, D> { Value::Dynamic(self) }
+    fn into_value(self) -> Value<V, T, D> {
+        Value::Dynamic(self)
+    }
 }
 
 impl<V, T, D, F, Fut> IntoValue<V, T, D> for F
@@ -80,15 +84,21 @@ where
 }
 
 impl<T, D> IntoValue<String, T, D> for String {
-    fn into_value(self) -> Value<String, T, D> { Value::Static(self) }
+    fn into_value(self) -> Value<String, T, D> {
+        Value::Static(self)
+    }
 }
 
 impl<'a, T, D> IntoValue<String, T, D> for &'a str {
-    fn into_value(self) -> Value<String, T, D> { Value::Static(self.to_owned()) }
+    fn into_value(self) -> Value<String, T, D> {
+        Value::Static(self.to_owned())
+    }
 }
 
 impl<T, D> IntoValue<Option<String>, T, D> for Option<String> {
-    fn into_value(self) -> Value<Option<String>, T, D> { Value::Static(self) }
+    fn into_value(self) -> Value<Option<String>, T, D> {
+        Value::Static(self)
+    }
 }
 
 macro_rules! impl_static_value {
@@ -126,11 +136,15 @@ pub trait IntoSlot<V, T, D = Arc<()>> {
 }
 
 impl<V, T, D> IntoSlot<V, T, D> for Value<V, T, D> {
-    fn into_slot(self) -> Slot<V, T, D> { Slot::Value(self) }
+    fn into_slot(self) -> Slot<V, T, D> {
+        Slot::Value(self)
+    }
 }
 
 impl<V, T, D> IntoSlot<V, T, D> for Dynamic<V, T, D> {
-    fn into_slot(self) -> Slot<V, T, D> { Slot::Value(Value::Dynamic(self)) }
+    fn into_slot(self) -> Slot<V, T, D> {
+        Slot::Value(Value::Dynamic(self))
+    }
 }
 
 impl<V, T, D, F, Fut> IntoSlot<V, T, D> for F
@@ -141,15 +155,21 @@ where
     T: Send + Sync + 'static,
     D: Send + Sync + 'static,
 {
-    fn into_slot(self) -> Slot<V, T, D> { Slot::Value(self.into_value()) }
+    fn into_slot(self) -> Slot<V, T, D> {
+        Slot::Value(self.into_value())
+    }
 }
 
 impl<T, D> IntoSlot<String, T, D> for String {
-    fn into_slot(self) -> Slot<String, T, D> { Slot::Value(Value::Static(self)) }
+    fn into_slot(self) -> Slot<String, T, D> {
+        Slot::Value(Value::Static(self))
+    }
 }
 
 impl<'a, T, D> IntoSlot<String, T, D> for &'a str {
-    fn into_slot(self) -> Slot<String, T, D> { Slot::Value(Value::Static(self.to_owned())) }
+    fn into_slot(self) -> Slot<String, T, D> {
+        Slot::Value(Value::Static(self.to_owned()))
+    }
 }
 
 impl<T, D> IntoSlot<String, T, D> for Option<String> {

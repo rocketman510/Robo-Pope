@@ -1,15 +1,17 @@
+use super::support::app;
 use crate::page::component::Component;
 use crate::page::render::validate_component;
-use crate::page::{Button, ButtonStyle, Container, LinkButton, MediaGallery, MediaItem, Page, Section, Text, Thumbnail};
-use super::support::app;
+use crate::page::{
+    Button, ButtonStyle, Container, LinkButton, MediaGallery, MediaItem, Page, Section, Text,
+    Thumbnail,
+};
 
 #[test]
 fn static_text_over_the_limit_is_rejected_during_registration() {
     // FIRST: a static violation is known before rendering and should be rejected
     // while the Page definition is registered.
     let app = app();
-    let page = Page::<()>::new("static-text-too-long")
-        .add_text("x".repeat(4_001));
+    let page = Page::<()>::new("static-text-too-long").add_text("x".repeat(4_001));
     assert!(page.register(&app).is_err());
 }
 
@@ -19,11 +21,7 @@ async fn dynamic_text_over_the_limit_is_rejected_after_resolution() {
     // the resolved value must be validated before a message is returned.
     let app = app();
     let page = Page::<()>::new("dynamic-text-too-long")
-        .add_text(
-            |_ctx, _data| async move {
-                Ok("x".repeat(4_001))
-            },
-        )
+        .add_text(|_ctx, _data| async move { Ok("x".repeat(4_001)) })
         .register(&app)
         .unwrap();
 
@@ -88,8 +86,7 @@ fn validator_rejects_a_section_without_any_text_display() {
 fn validator_rejects_an_empty_button_row_through_the_public_builder() {
     // FIRST: callers use the documented five-slot tuple; an all-empty row is invalid.
     let app = app();
-    let page = Page::<()>::new("empty-button-row")
-        .add_button_row((None, None, None, None, None));
+    let page = Page::<()>::new("empty-button-row").add_button_row((None, None, None, None, None));
     assert!(page.register(&app).is_err());
 }
 
@@ -115,8 +112,7 @@ fn validator_accepts_a_thumbnail_description_at_1024_characters() {
     let section = Section::<()>::new()
         .set_text("Thumbnail", None, None)
         .set_accessory(
-            Thumbnail::new("https://example.test/thumbnail.png")
-                .set_description("x".repeat(1_024)),
+            Thumbnail::new("https://example.test/thumbnail.png").set_description("x".repeat(1_024)),
         );
     assert!(validate_component(&Component::Section(section)).is_ok());
 }
@@ -127,8 +123,7 @@ fn validator_rejects_a_thumbnail_description_over_1024_characters() {
     let section = Section::<()>::new()
         .set_text("Thumbnail", None, None)
         .set_accessory(
-            Thumbnail::new("https://example.test/thumbnail.png")
-                .set_description("x".repeat(1_025)),
+            Thumbnail::new("https://example.test/thumbnail.png").set_description("x".repeat(1_025)),
         );
     assert!(validate_component(&Component::Section(section)).is_err());
 }
@@ -137,8 +132,7 @@ fn validator_rejects_a_thumbnail_description_over_1024_characters() {
 fn validator_accepts_a_media_gallery_description_at_1024_characters() {
     // FIRST: a Media Gallery item description at the documented boundary is valid.
     let gallery = MediaGallery::<()>::new().add_item(
-        MediaItem::new("https://example.test/gallery.png")
-            .set_description("x".repeat(1_024)),
+        MediaItem::new("https://example.test/gallery.png").set_description("x".repeat(1_024)),
     );
     assert!(validate_component(&Component::MediaGallery(gallery)).is_ok());
 }
@@ -147,28 +141,24 @@ fn validator_accepts_a_media_gallery_description_at_1024_characters() {
 fn validator_rejects_a_media_gallery_description_over_1024_characters() {
     // FIRST: a Media Gallery item description cannot exceed 1024 characters.
     let gallery = MediaGallery::<()>::new().add_item(
-        MediaItem::new("https://example.test/gallery.png")
-            .set_description("x".repeat(1_025)),
+        MediaItem::new("https://example.test/gallery.png").set_description("x".repeat(1_025)),
     );
     assert!(validate_component(&Component::MediaGallery(gallery)).is_err());
 }
-
 
 #[test]
 fn registration_rejects_a_static_button_label_over_eighty_characters() {
     // Page API §13: Discord Button labels are limited to 80 characters.
     // Page API §12: a static violation is rejected during registration.
     let app = app();
-    let page = Page::<()>::new("static-button-label-too-long").add_button(
-        Button::new(
-            "x".repeat(81),
-            "open",
-            ButtonStyle::Primary,
-            None,
-            false,
-            |_ctx, _data: ()| async move { Ok(()) },
-        ),
-    );
+    let page = Page::<()>::new("static-button-label-too-long").add_button(Button::new(
+        "x".repeat(81),
+        "open",
+        ButtonStyle::Primary,
+        None,
+        false,
+        |_ctx, _data: ()| async move { Ok(()) },
+    ));
 
     assert!(page.register(&app).is_err());
 }
@@ -198,9 +188,12 @@ async fn rendering_rejects_a_dynamic_button_label_over_eighty_characters() {
 fn registration_rejects_a_static_link_button_label_over_eighty_characters() {
     // Page API §13 applies the Button label limit to Link Buttons as well.
     let app = app();
-    let page = Page::<()>::new("static-link-label-too-long").add_link_button(
-        LinkButton::new("x".repeat(81), "https://example.test/", None, false),
-    );
+    let page = Page::<()>::new("static-link-label-too-long").add_link_button(LinkButton::new(
+        "x".repeat(81),
+        "https://example.test/",
+        None,
+        false,
+    ));
 
     assert!(page.register(&app).is_err());
 }

@@ -1,8 +1,8 @@
 //! String Select options and their typed execution payload.
-use std::future::Future;
 use crate::app::{Ctx, Result};
 use crate::page::execution::Execution;
 use crate::page::value::{IntoValue, Value};
+use std::future::Future;
 
 /// One String Select option with a stable submitted value and render-time display properties.
 pub struct SelectOption<T, D = std::sync::Arc<()>> {
@@ -94,10 +94,16 @@ impl<T, D> StringSelect<T, D> {
     }
 
     /// Sets the minimum number of options a user must select.
-    pub fn set_min_values(mut self, value: u8) -> Self { self.min_values = Some(value); self }
+    pub fn set_min_values(mut self, value: u8) -> Self {
+        self.min_values = Some(value);
+        self
+    }
 
     /// Sets the maximum number of options a user may select.
-    pub fn set_max_values(mut self, value: u8) -> Self { self.max_values = Some(value); self }
+    pub fn set_max_values(mut self, value: u8) -> Self {
+        self.max_values = Some(value);
+        self
+    }
 
     /// Sets a static or dynamic disabled state for this menu.
     pub fn set_disabled<V: IntoValue<bool, T, D>>(mut self, value: V) -> Self {

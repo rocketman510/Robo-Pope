@@ -3,9 +3,9 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
+use super::support::{TestData, app};
 use crate::app::store::{CustomId, derive_custom_id};
 use crate::page::{Button, ButtonStyle, Element, Page};
-use super::support::{app, TestData};
 
 #[tokio::test]
 async fn frame_interactive_elements_use_their_developer_execution_id() {
@@ -31,7 +31,12 @@ async fn frame_interactive_elements_use_their_developer_execution_id() {
         .unwrap();
 
     page.render(&app, data).await.unwrap();
-    let record = app.store().resolve(&CustomId(expected.0.clone())).await.unwrap().unwrap();
+    let record = app
+        .store()
+        .resolve(&CustomId(expected.0.clone()))
+        .await
+        .unwrap()
+        .unwrap();
 
     assert_eq!(record.hash, expected.0);
     assert_eq!(record.definition_id, "frame-button");
@@ -74,9 +79,19 @@ async fn frame_interaction_identity_does_not_depend_on_element_position() {
         .unwrap();
 
     page.render(&app, data.clone()).await.unwrap();
-    let first = app.store().resolve(&CustomId(expected.0.clone())).await.unwrap().unwrap();
+    let first = app
+        .store()
+        .resolve(&CustomId(expected.0.clone()))
+        .await
+        .unwrap()
+        .unwrap();
     page.render(&app, data).await.unwrap();
-    let second = app.store().resolve(&CustomId(expected.0.clone())).await.unwrap().unwrap();
+    let second = app
+        .store()
+        .resolve(&CustomId(expected.0.clone()))
+        .await
+        .unwrap()
+        .unwrap();
 
     assert_eq!(first.hash, second.hash);
     assert_eq!(first.execution_id, "open-user");
@@ -121,7 +136,8 @@ async fn frame_can_resolve_dynamic_component_properties_in_its_elements() {
     let page = Page::<TestData>::new("frame-dynamic-property")
         .add_frame(|_ctx, data| async move {
             Ok(vec![Element::text(
-                move |_ctx: crate::app::RenderCtx<std::sync::Arc<()>>, data: std::sync::Arc<TestData>| async move {
+                move |_ctx: crate::app::RenderCtx<std::sync::Arc<()>>,
+                      data: std::sync::Arc<TestData>| async move {
                     Ok(format!("{}:{}", data.label, data.count))
                 },
             )])
@@ -133,5 +149,3 @@ async fn frame_can_resolve_dynamic_component_properties_in_its_elements() {
     let json = serde_json::to_value(rendered.into_components()).unwrap();
     assert!(json.to_string().contains("sample:7"));
 }
-
-

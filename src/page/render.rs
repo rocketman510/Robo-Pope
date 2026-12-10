@@ -1,6 +1,6 @@
 //! Rendered output is the framework/Serenity boundary.
-use std::sync::Arc;
 use serenity::builder::CreateComponent;
+use std::sync::Arc;
 
 /// One Serenity component builder produced by the render layer.
 #[derive(Clone)]
@@ -23,7 +23,8 @@ pub struct RenderedMessage {
 }
 impl std::fmt::Debug for RenderedMessage {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("RenderedMessage")
+        formatter
+            .debug_struct("RenderedMessage")
             .field("component_count", &self.components.len())
             .field("attachment_count", &self.attachments.len())
             .finish()
@@ -31,10 +32,14 @@ impl std::fmt::Debug for RenderedMessage {
 }
 impl RenderedMessage {
     /// Borrows the rendered Serenity component builders.
-    pub fn components(&self) -> &[RenderedComponent] { &self.components }
+    pub fn components(&self) -> &[RenderedComponent] {
+        &self.components
+    }
 
     /// Borrows the outgoing attachments associated with this message.
-    pub fn attachments(&self) -> &[OutgoingAttachment] { &self.attachments }
+    pub fn attachments(&self) -> &[OutgoingAttachment] {
+        &self.attachments
+    }
 
     /// Adds file bytes to send with the message.
     ///
@@ -42,13 +47,18 @@ impl RenderedMessage {
     /// component, for example attachment://report.pdf.
     pub fn add_attachment(mut self, filename: impl Into<String>, bytes: Vec<u8>) -> Self {
         self.attachments.push(OutgoingAttachment {
-            filename: filename.into(), bytes: Arc::new(bytes),
+            filename: filename.into(),
+            bytes: Arc::new(bytes),
         });
         self
     }
     /// Consumes the message into Serenity components and outgoing attachments.
     pub fn into_parts(self) -> (Vec<CreateComponent<'static>>, Vec<OutgoingAttachment>) {
-        let components = self.components.into_iter().map(|part| part.component).collect();
+        let components = self
+            .components
+            .into_iter()
+            .map(|part| part.component)
+            .collect();
         (components, self.attachments)
     }
     /// Consumes the message and returns only its Serenity components.
@@ -56,15 +66,18 @@ impl RenderedMessage {
     /// This drops the outgoing attachment collection. Use into_parts when the
     /// message includes files that must be sent with the components.
     pub fn into_components(self) -> Vec<CreateComponent<'static>> {
-        self.components.into_iter().map(|part| part.component).collect()
+        self.components
+            .into_iter()
+            .map(|part| part.component)
+            .collect()
     }
 }
 
 /// Validates a resolved component tree against the Discord component and text budgets.
 /// Validation occurs after dynamic properties and Frame contents have been expanded.
 pub(crate) fn validate_component<T, D>(
-    component:&super::component::Component<T, D>
-)->anyhow::Result<()> {
+    component: &super::component::Component<T, D>,
+) -> anyhow::Result<()> {
     use super::component::{ButtonSlot, Component, ContainerItem, SectionAccessory};
     use super::value::{Slot, Value};
 
@@ -99,7 +112,10 @@ pub(crate) fn validate_component<T, D>(
         }
         Component::Section(section) => {
             let slots = [&section.text.0, &section.text.1, &section.text.2];
-            let populated = slots.iter().filter(|slot| matches!(slot, Slot::Value(_))).count();
+            let populated = slots
+                .iter()
+                .filter(|slot| matches!(slot, Slot::Value(_)))
+                .count();
             anyhow::ensure!(
                 populated >= super::limits::SECTION_MIN_TEXT_DISPLAYS,
                 "Section must contain at least one Text Display"
@@ -112,10 +128,13 @@ pub(crate) fn validate_component<T, D>(
                 section.accessory.is_some(),
                 "Section requires a Button or Thumbnail accessory"
             );
-            let chars = slots.iter().map(|slot| match slot {
-                Slot::Empty => 0,
-                Slot::Value(value) => text_chars(value),
-            }).sum::<usize>();
+            let chars = slots
+                .iter()
+                .map(|slot| match slot {
+                    Slot::Empty => 0,
+                    Slot::Value(value) => text_chars(value),
+                })
+                .sum::<usize>();
             anyhow::ensure!(
                 chars <= super::limits::MESSAGE_MAX_TEXT_DISPLAY_CHARS,
                 "Section Text Displays exceed the message text budget"
@@ -161,7 +180,13 @@ pub(crate) fn validate_component<T, D>(
                 super::limits::BUTTON_ROW_MIN_BUTTONS,
                 super::limits::BUTTON_ROW_MAX_BUTTONS
             );
-            for slot in [&row.slots.0, &row.slots.1, &row.slots.2, &row.slots.3, &row.slots.4] {
+            for slot in [
+                &row.slots.0,
+                &row.slots.1,
+                &row.slots.2,
+                &row.slots.3,
+                &row.slots.4,
+            ] {
                 match slot {
                     ButtonSlot::Button(button) => validate_static_length(
                         &button.label,

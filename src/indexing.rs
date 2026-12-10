@@ -1,14 +1,14 @@
 //! Serenity Gateway integration for the demo's reusable message indexer.
 
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
     Arc,
+    atomic::{AtomicBool, Ordering},
 };
 
-use serenity::all::{Context, Message, Reaction, Ready, Timestamp};
 use robo_pope::app::message_indexer::{
-    message_to_input, MessageDatabase, MessageIndexer, MessageInteractionInput,
+    MessageDatabase, MessageIndexer, MessageInteractionInput, message_to_input,
 };
+use serenity::all::{Context, Message, Reaction, Ready, Timestamp};
 
 pub(crate) struct Indexing {
     database: MessageDatabase,
@@ -24,14 +24,14 @@ impl Indexing {
     }
 
     pub(crate) async fn on_ready(&self, ctx: &Context, ready: &Ready) {
-        if self.indexing_started.compare_exchange(
-            false, true, Ordering::AcqRel, Ordering::Acquire,
-        ).is_ok() {
+        if self
+            .indexing_started
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
             let database = self.database.clone();
             let http = ctx.http.clone();
-            let guild_ids: Vec<_> = ready.guilds.iter()
-                .map(|guild| guild.id)
-                .collect();
+            let guild_ids: Vec<_> = ready.guilds.iter().map(|guild| guild.id).collect();
 
             tokio::spawn(async move {
                 println!("Message indexer: starting historical indexing.");
@@ -50,7 +50,8 @@ impl Indexing {
     }
 
     pub(crate) async fn on_message_delete(&self, message_id: serenity::all::MessageId) {
-        if let Err(error) = self.database
+        if let Err(error) = self
+            .database
             .mark_deleted(message_id.to_string(), Timestamp::now().to_string())
             .await
         {
@@ -58,16 +59,16 @@ impl Indexing {
         }
     }
 
-    pub(crate) async fn on_messages_delete_bulk(
-        &self,
-        message_ids: &[serenity::all::MessageId],
-    ) {
+    pub(crate) async fn on_messages_delete_bulk(&self, message_ids: &[serenity::all::MessageId]) {
         for message_id in message_ids {
-            if let Err(error) = self.database
+            if let Err(error) = self
+                .database
                 .mark_deleted(message_id.to_string(), Timestamp::now().to_string())
                 .await
             {
-                eprintln!("Message indexer: could not mark deleted message {message_id}: {error:#}");
+                eprintln!(
+                    "Message indexer: could not mark deleted message {message_id}: {error:#}"
+                );
             }
         }
     }
@@ -75,15 +76,14 @@ impl Indexing {
     async fn store_new_message(&self, message: &Message) {
         let input = message_to_input(message, message.guild_id);
         if let Err(error) = self.database.ingest_batch(vec![input]).await {
-            eprintln!("Message indexer: failed to store live message {}: {error:#}", message.id);
+            eprintln!(
+                "Message indexer: failed to store live message {}: {error:#}",
+                message.id
+            );
         }
     }
 
-    async fn store_message_update(
-        &self,
-        old_message: Option<&Message>,
-        new_message: &Message,
-    ) {
+    async fn store_message_update(&self, old_message: Option<&Message>, new_message: &Message) {
         let message_id = new_message.id.to_string();
 
         match self.database.contains_message(message_id.clone()).await {
@@ -91,7 +91,9 @@ impl Indexing {
                 if let Some(old_message) = old_message {
                     let original = message_to_input(old_message, old_message.guild_id);
                     if let Err(error) = self.database.ingest_batch(vec![original]).await {
-                        eprintln!("Message indexer: failed to store pre-edit message {message_id}: {error:#}");
+                        eprintln!(
+                            "Message indexer: failed to store pre-edit message {message_id}: {error:#}"
+                        );
                         return;
                     }
                 } else {
@@ -100,27 +102,39 @@ impl Indexing {
                     // Preserve the current state rather than dropping the message.
                     let current = message_to_input(new_message, new_message.guild_id);
                     if let Err(error) = self.database.ingest_batch(vec![current]).await {
-                        eprintln!("Message indexer: failed to store updated message {message_id}: {error:#}");
+                        eprintln!(
+                            "Message indexer: failed to store updated message {message_id}: {error:#}"
+                        );
                     }
                     return;
                 }
             }
             Ok(true) => {}
             Err(error) => {
-                eprintln!("Message indexer: failed to check edited message {message_id}: {error:#}");
+                eprintln!(
+                    "Message indexer: failed to check edited message {message_id}: {error:#}"
+                );
                 return;
             }
         }
 
-        let timestamp = new_message.edited_timestamp
+        let timestamp = new_message
+            .edited_timestamp
             .map(|timestamp| timestamp.to_string())
             .unwrap_or_else(|| Timestamp::now().to_string());
 
-        if let Err(error) = self.database
-            .append_revision(message_id.clone(), timestamp, new_message.content.to_string())
+        if let Err(error) = self
+            .database
+            .append_revision(
+                message_id.clone(),
+                timestamp,
+                new_message.content.to_string(),
+            )
             .await
         {
-            eprintln!("Message indexer: failed to preserve edit for message {message_id}: {error:#}");
+            eprintln!(
+                "Message indexer: failed to preserve edit for message {message_id}: {error:#}"
+            );
         }
     }
 
@@ -145,10 +159,17 @@ impl Indexing {
                 let message = if let Some(message) = old_message {
                     message
                 } else {
-                    fetched = match reaction.channel_id.message(&ctx.http, reaction.message_id).await {
+                    fetched = match reaction
+                        .channel_id
+                        .message(&ctx.http, reaction.message_id)
+                        .await
+                    {
                         Ok(message) => message,
                         Err(error) => {
-                            eprintln!("Message indexer: could not fetch message {} for reaction: {error}", reaction.message_id);
+                            eprintln!(
+                                "Message indexer: could not fetch message {} for reaction: {error}",
+                                reaction.message_id
+                            );
                             return;
                         }
                     };
@@ -157,12 +178,18 @@ impl Indexing {
 
                 let input = message_to_input(message, message.guild_id);
                 if let Err(error) = self.database.ingest_batch(vec![input]).await {
-                    eprintln!("Message indexer: could not store parent message {} for reaction: {error:#}", reaction.message_id);
+                    eprintln!(
+                        "Message indexer: could not store parent message {} for reaction: {error:#}",
+                        reaction.message_id
+                    );
                     return;
                 }
             }
             Err(error) => {
-                eprintln!("Message indexer: failed checking parent message {} for reaction: {error:#}", reaction.message_id);
+                eprintln!(
+                    "Message indexer: failed checking parent message {} for reaction: {error:#}",
+                    reaction.message_id
+                );
                 return;
             }
         }
@@ -170,11 +197,17 @@ impl Indexing {
         let metadata = match self.database.metadata(message_id.clone()).await {
             Ok(Some(metadata)) => metadata,
             Ok(None) => {
-                eprintln!("Message indexer: parent metadata disappeared for reaction to {}", reaction.message_id);
+                eprintln!(
+                    "Message indexer: parent metadata disappeared for reaction to {}",
+                    reaction.message_id
+                );
                 return;
             }
             Err(error) => {
-                eprintln!("Message indexer: failed reading parent metadata for reaction {}: {error:#}", reaction.message_id);
+                eprintln!(
+                    "Message indexer: failed reading parent metadata for reaction {}: {error:#}",
+                    reaction.message_id
+                );
                 return;
             }
         };
@@ -189,27 +222,36 @@ impl Indexing {
             || reaction.emoji.unicode_eq("👍🏿");
 
         let result = if is_add {
-            self.database.record_interaction(MessageInteractionInput {
-                discord_message_id: message_id,
-                react_emoji_id: emoji,
-                message_timestamp: metadata.timestamp,
-                react_user_id: user_id.to_string(),
-                added_at: Some(Timestamp::now().to_string()),
-                is_super: reaction.burst,
-                is_like,
-            }).await.map(|_| ())
+            self.database
+                .record_interaction(MessageInteractionInput {
+                    discord_message_id: message_id,
+                    react_emoji_id: emoji,
+                    message_timestamp: metadata.timestamp,
+                    react_user_id: user_id.to_string(),
+                    added_at: Some(Timestamp::now().to_string()),
+                    is_super: reaction.burst,
+                    is_like,
+                })
+                .await
+                .map(|_| ())
         } else {
-            self.database.remove_interaction(
-                message_id,
-                emoji,
-                user_id.to_string(),
-                reaction.burst,
-                Timestamp::now().to_string(),
-            ).await.map(|_| ())
+            self.database
+                .remove_interaction(
+                    message_id,
+                    emoji,
+                    user_id.to_string(),
+                    reaction.burst,
+                    Timestamp::now().to_string(),
+                )
+                .await
+                .map(|_| ())
         };
 
         if let Err(error) = result {
-            eprintln!("Message indexer: failed to update reaction for message {}: {error:#}", reaction.message_id);
+            eprintln!(
+                "Message indexer: failed to update reaction for message {}: {error:#}",
+                reaction.message_id
+            );
         }
     }
 }

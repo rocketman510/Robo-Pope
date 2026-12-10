@@ -1,18 +1,18 @@
 // Application composition and Discord Gateway startup.
 
-use std::sync::{atomic::AtomicU64, Arc};
+use std::sync::{Arc, atomic::AtomicU64};
 
 use anyhow::Context as _;
 use serenity::{
+    Client,
     all::{Context, EventHandler, FullEvent, GatewayIntents, GuildId, Http, Token},
     async_trait,
-    Client,
 };
 
 use robo_pope::app::{
+    App, SqliteAuditStore,
     message_indexer::MessageDatabase,
     store::{SqliteStore, Store},
-    App, SqliteAuditStore,
 };
 
 mod commands;
@@ -49,25 +49,49 @@ impl EventHandler for DemoHandler {
             FullEvent::Message { new_message, .. } => {
                 self.indexing.store_new_message(new_message).await;
             }
-            FullEvent::MessageUpdate { old_if_available, event, .. } => {
+            FullEvent::MessageUpdate {
+                old_if_available,
+                event,
+                ..
+            } => {
                 self.indexing
                     .store_message_update(old_if_available.as_ref(), &event.message)
                     .await;
             }
-            FullEvent::MessageDelete { deleted_message_id, .. } => {
+            FullEvent::MessageDelete {
+                deleted_message_id, ..
+            } => {
                 self.indexing.on_message_delete(*deleted_message_id).await;
             }
-            FullEvent::MessageDeleteBulk { multiple_deleted_messages_ids, .. } => {
-                self.indexing.on_messages_delete_bulk(multiple_deleted_messages_ids).await;
+            FullEvent::MessageDeleteBulk {
+                multiple_deleted_messages_ids,
+                ..
+            } => {
+                self.indexing
+                    .on_messages_delete_bulk(multiple_deleted_messages_ids)
+                    .await;
             }
-            FullEvent::ReactionAdd { old_message_if_available, add_reaction, .. } => {
+            FullEvent::ReactionAdd {
+                old_message_if_available,
+                add_reaction,
+                ..
+            } => {
                 self.indexing
                     .store_reaction(ctx, add_reaction, old_message_if_available.as_ref(), true)
                     .await;
             }
-            FullEvent::ReactionRemove { old_message_if_available, removed_reaction, .. } => {
+            FullEvent::ReactionRemove {
+                old_message_if_available,
+                removed_reaction,
+                ..
+            } => {
                 self.indexing
-                    .store_reaction(ctx, removed_reaction, old_message_if_available.as_ref(), false)
+                    .store_reaction(
+                        ctx,
+                        removed_reaction,
+                        old_message_if_available.as_ref(),
+                        false,
+                    )
                     .await;
             }
             FullEvent::InteractionCreate { interaction, .. } => {
@@ -79,7 +103,6 @@ impl EventHandler for DemoHandler {
         }
     }
 }
-
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -101,8 +124,7 @@ async fn main() -> anyhow::Result<()> {
         messages: MessageDatabase::open(".robo-pope/messages.sqlite")
             .context("Failed to open the message index database")?,
     };
-    let store: Arc<dyn Store> =
-        Arc::new(SqliteStore::open(".robo-pope/routing.sqlite").await?);
+    let store: Arc<dyn Store> = Arc::new(SqliteStore::open(".robo-pope/routing.sqlite").await?);
     let audit_store = Arc::new(SqliteAuditStore::open(".robo-pope/command-audit.sqlite").await?);
     let app = App::new(http, database, store).with_audit_store(audit_store);
 
@@ -118,7 +140,9 @@ async fn main() -> anyhow::Result<()> {
     // Guild command synchronization is a bulk overwrite. Use a dedicated test
     // guild whose complete application-command collection belongs to this demo.
     let sync_report = app.sync_commands().await?;
-    let sync_errors = sync_report.scopes.iter()
+    let sync_errors = sync_report
+        .scopes
+        .iter()
         .filter_map(|scope| scope.error.as_ref())
         .cloned()
         .collect::<Vec<_>>();

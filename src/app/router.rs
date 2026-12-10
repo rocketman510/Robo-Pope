@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use serde_json::Value as JsonValue;
 use serenity::all::{
-    CommandDataResolved, ComponentInteractionDataKind, Interaction, LabelComponent,
-    ModalComponent, SelectMenuKind,
+    CommandDataResolved, ComponentInteractionDataKind, Interaction, LabelComponent, ModalComponent,
+    SelectMenuKind,
 };
 
 use crate::app::executions::{ExecutionKey, InteractionPayload};
@@ -25,17 +25,29 @@ pub struct InteractionRouter;
 
 impl InteractionRouter {
     /// Dispatches a supported interaction kind to its specialized route.
-    pub async fn dispatch<D: Clone + Send + Sync + 'static>(&self, app: &App<D>, interaction: Interaction) -> anyhow::Result<()> {
+    pub async fn dispatch<D: Clone + Send + Sync + 'static>(
+        &self,
+        app: &App<D>,
+        interaction: Interaction,
+    ) -> anyhow::Result<()> {
         match interaction {
-            Interaction::Command(command) => crate::app::command::dispatch_command(app, command).await,
-            Interaction::Component(component) =>
-                self.dispatch_component(app, Interaction::Component(component)).await,
-            Interaction::Modal(modal) =>
-                self.dispatch_modal_submit(app, Interaction::Modal(modal)).await,
-            Interaction::Autocomplete(_) =>
-                anyhow::bail!("Autocomplete is not routed through command execution"),
-            Interaction::Ping(_) =>
-                anyhow::bail!("Ping interactions are not supported by the application router"),
+            Interaction::Command(command) => {
+                crate::app::command::dispatch_command(app, command).await
+            }
+            Interaction::Component(component) => {
+                self.dispatch_component(app, Interaction::Component(component))
+                    .await
+            }
+            Interaction::Modal(modal) => {
+                self.dispatch_modal_submit(app, Interaction::Modal(modal))
+                    .await
+            }
+            Interaction::Autocomplete(_) => {
+                anyhow::bail!("Autocomplete is not routed through command execution")
+            }
+            Interaction::Ping(_) => {
+                anyhow::bail!("Ping interactions are not supported by the application router")
+            }
             _ => anyhow::bail!("Unknown future Discord interaction kind"),
         }
     }
@@ -52,13 +64,9 @@ impl InteractionRouter {
         };
 
         let custom_id = CustomId(component.data.custom_id.to_string());
-        let record = app
-            .store()
-            .resolve(&custom_id)
-            .await?
-            .ok_or_else(|| {
-                anyhow::anyhow!("No execution record for custom ID '{}'", custom_id.0)
-            })?;
+        let record = app.store().resolve(&custom_id).await?.ok_or_else(|| {
+            anyhow::anyhow!("No execution record for custom ID '{}'", custom_id.0)
+        })?;
 
         let key = ExecutionKey {
             definition_id: record.definition_id.clone(),
@@ -71,11 +79,14 @@ impl InteractionRouter {
         let callback = match app.executions.get(&key) {
             Some(callback) => callback,
             None => {
-                let resolver_found = app.executions.resolve_frame_callbacks(
-                    &record.definition_id,
-                    app.clone(),
-                    record.serialized_data.clone(),
-                ).await?;
+                let resolver_found = app
+                    .executions
+                    .resolve_frame_callbacks(
+                        &record.definition_id,
+                        app.clone(),
+                        record.serialized_data.clone(),
+                    )
+                    .await?;
                 if !resolver_found {
                     anyhow::bail!(
                         "No process-local execution registered for definition '{}' execution '{}'",
@@ -109,10 +120,8 @@ impl InteractionRouter {
         let ctx = Ctx::new(app.clone(), Arc::new(interaction), selection);
         let result = callback(ctx, data, payload).await;
         if frame_dispatch {
-            app.executions.remove_frame_callbacks(
-                &record.definition_id,
-                &record.serialized_data,
-            )?;
+            app.executions
+                .remove_frame_callbacks(&record.definition_id, &record.serialized_data)?;
         }
         result
     }
@@ -130,13 +139,9 @@ impl InteractionRouter {
         };
 
         let custom_id = CustomId(modal.data.custom_id.to_string());
-        let record = app
-            .store()
-            .resolve(&custom_id)
-            .await?
-            .ok_or_else(|| {
-                anyhow::anyhow!("No execution record for Modal custom ID '{}'", custom_id.0)
-            })?;
+        let record = app.store().resolve(&custom_id).await?.ok_or_else(|| {
+            anyhow::anyhow!("No execution record for Modal custom ID '{}'", custom_id.0)
+        })?;
 
         let key = ExecutionKey {
             definition_id: record.definition_id.clone(),
@@ -160,9 +165,9 @@ impl InteractionRouter {
     }
 }
 
-
 fn parse_u64(value: &str, field: &str) -> anyhow::Result<u64> {
-    value.parse::<u64>()
+    value
+        .parse::<u64>()
         .map_err(|error| anyhow::anyhow!("Invalid Discord ID in Modal field '{field}': {error}"))
 }
 
@@ -187,29 +192,51 @@ fn extract_modal_submission(
                 let id = menu.custom_id.to_string();
                 let values: Vec<String> = menu.values.iter().map(ToString::to_string).collect();
                 let value = match &menu.kind {
-                    SelectMenuKind::String { .. } => crate::page::SubmittedValue::StringList(values),
+                    SelectMenuKind::String { .. } => {
+                        crate::page::SubmittedValue::StringList(values)
+                    }
                     SelectMenuKind::User { .. } => {
-                        let selected = values.iter().map(|value| {
-                            Ok(crate::page::SelectedUser {
-                                id: serenity::all::UserId::new(parse_u64(value, &id)?),
-                                resolved: {
-                                    let user_id = serenity::all::UserId::new(parse_u64(value, &id)?);
-                                    modal.data.resolved.users.get(&user_id).cloned().map(Arc::new)
-                                },
+                        let selected = values
+                            .iter()
+                            .map(|value| {
+                                Ok(crate::page::SelectedUser {
+                                    id: serenity::all::UserId::new(parse_u64(value, &id)?),
+                                    resolved: {
+                                        let user_id =
+                                            serenity::all::UserId::new(parse_u64(value, &id)?);
+                                        modal
+                                            .data
+                                            .resolved
+                                            .users
+                                            .get(&user_id)
+                                            .cloned()
+                                            .map(Arc::new)
+                                    },
+                                })
                             })
-                        }).collect::<anyhow::Result<Vec<_>>>()?;
+                            .collect::<anyhow::Result<Vec<_>>>()?;
                         crate::page::SubmittedValue::Users(selected)
                     }
                     SelectMenuKind::Role { .. } => {
-                        let selected = values.iter().map(|value| {
-                            Ok(crate::page::SelectedRole {
-                                id: serenity::all::RoleId::new(parse_u64(value, &id)?),
-                                resolved: {
-                                    let role_id = serenity::all::RoleId::new(parse_u64(value, &id)?);
-                                    modal.data.resolved.roles.get(&role_id).cloned().map(Arc::new)
-                                },
+                        let selected = values
+                            .iter()
+                            .map(|value| {
+                                Ok(crate::page::SelectedRole {
+                                    id: serenity::all::RoleId::new(parse_u64(value, &id)?),
+                                    resolved: {
+                                        let role_id =
+                                            serenity::all::RoleId::new(parse_u64(value, &id)?);
+                                        modal
+                                            .data
+                                            .resolved
+                                            .roles
+                                            .get(&role_id)
+                                            .cloned()
+                                            .map(Arc::new)
+                                    },
+                                })
                             })
-                        }).collect::<anyhow::Result<Vec<_>>>()?;
+                            .collect::<anyhow::Result<Vec<_>>>()?;
                         crate::page::SubmittedValue::Roles(selected)
                     }
                     SelectMenuKind::Mentionable { .. } => {
@@ -222,15 +249,27 @@ fn extract_modal_submission(
                                 selected.push(crate::page::SelectedMentionable::User(
                                     crate::page::SelectedUser {
                                         id: user_id,
-                                        resolved: modal.data.resolved.users.get(&user_id).cloned().map(Arc::new),
-                                    }
+                                        resolved: modal
+                                            .data
+                                            .resolved
+                                            .users
+                                            .get(&user_id)
+                                            .cloned()
+                                            .map(Arc::new),
+                                    },
                                 ));
                             } else if modal.data.resolved.roles.get(&role_id).is_some() {
                                 selected.push(crate::page::SelectedMentionable::Role(
                                     crate::page::SelectedRole {
                                         id: role_id,
-                                        resolved: modal.data.resolved.roles.get(&role_id).cloned().map(Arc::new),
-                                    }
+                                        resolved: modal
+                                            .data
+                                            .resolved
+                                            .roles
+                                            .get(&role_id)
+                                            .cloned()
+                                            .map(Arc::new),
+                                    },
                                 ));
                             } else {
                                 anyhow::bail!(
@@ -241,15 +280,25 @@ fn extract_modal_submission(
                         crate::page::SubmittedValue::Mentionables(selected)
                     }
                     SelectMenuKind::Channel { .. } => {
-                        let selected = values.iter().map(|value| {
-                            Ok(crate::page::SelectedChannel {
-                                id: serenity::all::ChannelId::new(parse_u64(value, &id)?),
-                                resolved: {
-                                    let channel_id = serenity::all::ChannelId::new(parse_u64(value, &id)?);
-                                    modal.data.resolved.channels.get(&channel_id.widen()).cloned().map(Arc::new)
-                                },
+                        let selected = values
+                            .iter()
+                            .map(|value| {
+                                Ok(crate::page::SelectedChannel {
+                                    id: serenity::all::ChannelId::new(parse_u64(value, &id)?),
+                                    resolved: {
+                                        let channel_id =
+                                            serenity::all::ChannelId::new(parse_u64(value, &id)?);
+                                        modal
+                                            .data
+                                            .resolved
+                                            .channels
+                                            .get(&channel_id.widen())
+                                            .cloned()
+                                            .map(Arc::new)
+                                    },
+                                })
                             })
-                        }).collect::<anyhow::Result<Vec<_>>>()?;
+                            .collect::<anyhow::Result<Vec<_>>>()?;
                         crate::page::SubmittedValue::Channels(selected)
                     }
                     _ => anyhow::bail!("Unsupported Modal Select kind in field '{id}'"),
@@ -267,10 +316,16 @@ fn extract_modal_submission(
                         ))?;
                     attachments.push(attachment);
                 }
-                submission.values.insert(id, crate::page::SubmittedValue::Files(attachments));
+                submission
+                    .values
+                    .insert(id, crate::page::SubmittedValue::Files(attachments));
             }
             LabelComponent::RadioGroup(group) => {
-                let value = group.value.as_ref().map(|value| vec![value.to_string()]).unwrap_or_default();
+                let value = group
+                    .value
+                    .as_ref()
+                    .map(|value| vec![value.to_string()])
+                    .unwrap_or_default();
                 submission.values.insert(
                     group.custom_id.to_string(),
                     crate::page::SubmittedValue::Strings(value),
@@ -279,7 +334,9 @@ fn extract_modal_submission(
             LabelComponent::CheckboxGroup(group) => {
                 submission.values.insert(
                     group.custom_id.to_string(),
-                    crate::page::SubmittedValue::StringList(group.values.iter().map(ToString::to_string).collect()),
+                    crate::page::SubmittedValue::StringList(
+                        group.values.iter().map(ToString::to_string).collect(),
+                    ),
                 );
             }
             LabelComponent::Checkbox(checkbox) => {
@@ -299,20 +356,26 @@ fn extract_selection(
     resolved: &CommandDataResolved,
 ) -> anyhow::Result<Option<Selection>> {
     Ok(match kind {
-        ComponentInteractionDataKind::StringSelect { values } => {
-            Some(Selection::Strings(values.iter().map(|value| value.to_string()).collect()))
-        }
+        ComponentInteractionDataKind::StringSelect { values } => Some(Selection::Strings(
+            values.iter().map(|value| value.to_string()).collect(),
+        )),
         ComponentInteractionDataKind::UserSelect { values } => Some(Selection::Users(
-            values.iter().map(|id| crate::page::SelectedUser {
-                id: *id,
-                resolved: resolved.users.get(id).cloned().map(Arc::new),
-            }).collect(),
+            values
+                .iter()
+                .map(|id| crate::page::SelectedUser {
+                    id: *id,
+                    resolved: resolved.users.get(id).cloned().map(Arc::new),
+                })
+                .collect(),
         )),
         ComponentInteractionDataKind::RoleSelect { values } => Some(Selection::Roles(
-            values.iter().map(|id| crate::page::SelectedRole {
-                id: *id,
-                resolved: resolved.roles.get(id).cloned().map(Arc::new),
-            }).collect(),
+            values
+                .iter()
+                .map(|id| crate::page::SelectedRole {
+                    id: *id,
+                    resolved: resolved.roles.get(id).cloned().map(Arc::new),
+                })
+                .collect(),
         )),
         ComponentInteractionDataKind::MentionableSelect { values } => {
             let mut selected = Vec::with_capacity(values.len() as usize);
@@ -324,14 +387,14 @@ fn extract_selection(
                         crate::page::SelectedUser {
                             id: user_id,
                             resolved: Some(Arc::new(user.clone())),
-                        }
+                        },
                     ));
                 } else if let Some(role) = resolved.roles.get(&role_id) {
                     selected.push(crate::page::SelectedMentionable::Role(
                         crate::page::SelectedRole {
                             id: role_id,
                             resolved: Some(Arc::new(role.clone())),
-                        }
+                        },
                     ));
                 } else {
                     anyhow::bail!(
@@ -343,13 +406,20 @@ fn extract_selection(
             Some(Selection::Mentionables(selected))
         }
         ComponentInteractionDataKind::ChannelSelect { values } => Some(Selection::Channels(
-            values.iter().map(|id| crate::page::SelectedChannel {
-                id: serenity::all::ChannelId::new(id.get()),
-                resolved: {
-                    let channel_id = serenity::all::ChannelId::new(id.get());
-                    resolved.channels.get(&channel_id.widen()).cloned().map(Arc::new)
-                },
-            }).collect(),
+            values
+                .iter()
+                .map(|id| crate::page::SelectedChannel {
+                    id: serenity::all::ChannelId::new(id.get()),
+                    resolved: {
+                        let channel_id = serenity::all::ChannelId::new(id.get());
+                        resolved
+                            .channels
+                            .get(&channel_id.widen())
+                            .cloned()
+                            .map(Arc::new)
+                    },
+                })
+                .collect(),
         )),
         ComponentInteractionDataKind::Button => None,
         _ => None,

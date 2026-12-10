@@ -3,25 +3,25 @@ pub mod input;
 pub mod submission;
 
 pub use input::{
-    CheckboxGroupInput, CheckboxInput, FileUploadInput, ModalInput, ModalOption,
-    ModalSelectInput, RadioGroupInput, TextInput, TextInputStyle,
+    CheckboxGroupInput, CheckboxInput, FileUploadInput, ModalInput, ModalOption, ModalSelectInput,
+    RadioGroupInput, TextInput, TextInputStyle,
 };
 pub use submission::{ModalSubmission, SubmittedValue};
 
-use std::future::Future;
-use std::sync::Arc;
-use anyhow::Context as _;
-use serenity::builder::{
-    CreateCheckbox, CreateCheckboxGroup, CreateCheckboxGroupOption, CreateFileUpload,
-    CreateInputText, CreateLabel, CreateModalComponent, CreateRadioGroup,
-    CreateRadioGroupOption, CreateSelectMenu, CreateSelectMenuKind, CreateSelectMenuOption,
-};
-use serenity::all::InputTextStyle as SerenityInputTextStyle;
-use crate::app::store::{derive_custom_id, RoutingRecord};
-use serde::{Serialize, de::DeserializeOwned};
+use crate::app::store::{RoutingRecord, derive_custom_id};
 use crate::app::{App, Ctx, Result};
 use crate::page::execution::Execution;
 use crate::page::value::{IntoValue, Value};
+use anyhow::Context as _;
+use serde::{Serialize, de::DeserializeOwned};
+use serenity::all::InputTextStyle as SerenityInputTextStyle;
+use serenity::builder::{
+    CreateCheckbox, CreateCheckboxGroup, CreateCheckboxGroupOption, CreateFileUpload,
+    CreateInputText, CreateLabel, CreateModalComponent, CreateRadioGroup, CreateRadioGroupOption,
+    CreateSelectMenu, CreateSelectMenuKind, CreateSelectMenuOption,
+};
+use std::future::Future;
+use std::sync::Arc;
 
 /// Mutable builder for a Discord Modal form.
 pub struct Modal<T, D = Arc<()>> {
@@ -114,7 +114,11 @@ fn validate_static_options<T, D>(
     Ok(())
 }
 
-fn static_label<T, D>(label: &Value<String, T, D>, definition_id: &str, input_id: &str) -> anyhow::Result<()> {
+fn static_label<T, D>(
+    label: &Value<String, T, D>,
+    definition_id: &str,
+    input_id: &str,
+) -> anyhow::Result<()> {
     if let Value::Static(label) = label {
         validate_label(label, definition_id, input_id)?;
     }
@@ -124,7 +128,12 @@ fn static_label<T, D>(label: &Value<String, T, D>, definition_id: &str, input_id
 impl<T, D> Modal<T, D> {
     /// Starts a Modal definition with a globally unique ID.
     pub fn new(id: impl Into<String>) -> Self {
-        Self { id: id.into(), title: String::new(), inputs: Vec::new(), submit: None }
+        Self {
+            id: id.into(),
+            title: String::new(),
+            inputs: Vec::new(),
+            submit: None,
+        }
     }
 
     /// Sets the visible Modal title, subject to Discord's title length limit.
@@ -167,11 +176,13 @@ impl<T, D> Modal<T, D> {
         options: impl IntoIterator<Item = ModalOption<T, D>>,
     ) -> Self {
         let mut modal = self;
-        modal.inputs.push(ModalInput::StringSelect(ModalSelectInput {
-            id: id.into(),
-            label: label.into_value(),
-            options: options.into_iter().collect(),
-        }));
+        modal
+            .inputs
+            .push(ModalInput::StringSelect(ModalSelectInput {
+                id: id.into(),
+                label: label.into_value(),
+                options: options.into_iter().collect(),
+            }));
         modal
     }
 
@@ -194,11 +205,13 @@ impl<T, D> Modal<T, D> {
         options: impl IntoIterator<Item = ModalOption<T, D>>,
     ) -> Self {
         let mut modal = self;
-        modal.inputs.push(ModalInput::CheckboxGroup(CheckboxGroupInput {
-            id: id.into(),
-            label: label.into_value(),
-            options: options.into_iter().collect(),
-        }));
+        modal
+            .inputs
+            .push(ModalInput::CheckboxGroup(CheckboxGroupInput {
+                id: id.into(),
+                label: label.into_value(),
+                options: options.into_iter().collect(),
+            }));
         modal
     }
 
@@ -241,7 +254,9 @@ impl<T, D> Modal<T, D> {
         Fut: Future<Output = Result<()>> + Send + 'static,
         T: Send + 'static,
     {
-        self.submit = Some(Execution::<T, ModalSubmission, D>::with_input("submit", callback));
+        self.submit = Some(Execution::<T, ModalSubmission, D>::with_input(
+            "submit", callback,
+        ));
         self
     }
 
@@ -275,7 +290,10 @@ impl<T, D> Modal<T, D> {
         T: Serialize + DeserializeOwned + Send + Sync + 'static,
     {
         anyhow::ensure!(!self.id.trim().is_empty(), "Modal ID must not be empty");
-        anyhow::ensure!(!self.title.trim().is_empty(), "Modal title must not be empty");
+        anyhow::ensure!(
+            !self.title.trim().is_empty(),
+            "Modal title must not be empty"
+        );
         anyhow::ensure!(
             self.title.chars().count() <= crate::page::limits::MODAL_TITLE_MAX_CHARS,
             "Modal title exceeds {} characters",
@@ -305,14 +323,17 @@ impl<T, D> Modal<T, D> {
                         anyhow::ensure!(
                             max as usize <= crate::page::limits::MODAL_TEXT_INPUT_MAX_CHARS,
                             "Modal '{}' Text Input '{}' maximum length exceeds {}",
-                            self.id, v.id, crate::page::limits::MODAL_TEXT_INPUT_MAX_CHARS
+                            self.id,
+                            v.id,
+                            crate::page::limits::MODAL_TEXT_INPUT_MAX_CHARS
                         );
                     }
                     if let (Some(min), Some(max)) = (v.min_length, v.max_length) {
                         anyhow::ensure!(
                             min <= max,
                             "Modal '{}' Text Input '{}' minimum length exceeds maximum",
-                            self.id, v.id
+                            self.id,
+                            v.id
                         );
                     }
                     (&v.id, &v.label)
@@ -357,11 +378,16 @@ impl<T, D> Modal<T, D> {
                 ModalInput::FileUpload(v) => (&v.id, &v.label),
             };
             anyhow::ensure!(!id.trim().is_empty(), "Modal input IDs must not be empty");
-            anyhow::ensure!(input_ids.insert(id.clone()), "Duplicate Modal input ID: {id}");
+            anyhow::ensure!(
+                input_ids.insert(id.clone()),
+                "Duplicate Modal input ID: {id}"
+            );
             static_label(label, &self.id, id)?;
         }
 
-        let submit = self.submit.ok_or_else(|| anyhow::anyhow!("Modal requires an on_submit callback"))?;
+        let submit = self
+            .submit
+            .ok_or_else(|| anyhow::anyhow!("Modal requires an on_submit callback"))?;
         app.reserve_definition_id(&self.id)?;
         if let Err(error) = submit.register(&app, &self.id) {
             app.executions.remove_definition(&self.id);
@@ -403,7 +429,8 @@ where
             &self.definition.id,
             &self.definition.submit.id,
             &serialized_data,
-        ).with_context(|| format!("Deriving custom ID for Modal '{}'", self.definition.id))?;
+        )
+        .with_context(|| format!("Deriving custom ID for Modal '{}'", self.definition.id))?;
 
         let ctx = app.render_context(self.definition.id.clone());
         let data = Arc::new(data);
@@ -412,17 +439,24 @@ where
         for (input_index, input) in self.definition.inputs.iter().enumerate() {
             let (id, label_value) = match input {
                 I::Text(v) => (&v.id, &v.label),
-                I::StringSelect(v) | I::UserSelect(v) | I::RoleSelect(v)
-                | I::MentionableSelect(v) | I::ChannelSelect(v) => (&v.id, &v.label),
+                I::StringSelect(v)
+                | I::UserSelect(v)
+                | I::RoleSelect(v)
+                | I::MentionableSelect(v)
+                | I::ChannelSelect(v) => (&v.id, &v.label),
                 I::Checkbox(v) => (&v.id, &v.label),
                 I::CheckboxGroup(v) => (&v.id, &v.label),
                 I::RadioGroup(v) => (&v.id, &v.label),
                 I::FileUpload(v) => (&v.id, &v.label),
             };
             let label = super::value::resolve(label_value, ctx.clone(), data.clone())
-                .await.with_context(|| format!(
-                    "Resolving label for Modal '{}' input '{}'", self.definition.id, id
-                ))?;
+                .await
+                .with_context(|| {
+                    format!(
+                        "Resolving label for Modal '{}' input '{}'",
+                        self.definition.id, id
+                    )
+                })?;
             validate_label(&label, &self.definition.id, id)?;
 
             let rendered = match input {
@@ -431,107 +465,164 @@ where
                         TextInputStyle::Short => SerenityInputTextStyle::Short,
                         TextInputStyle::Paragraph => SerenityInputTextStyle::Paragraph,
                     };
-                    let mut builder = CreateInputText::new(style, input.id.clone())
-                        .required(input.required);
+                    let mut builder =
+                        CreateInputText::new(style, input.id.clone()).required(input.required);
                     if let Some(placeholder) = &input.placeholder {
-                        let placeholder = super::value::resolve(
-                            placeholder, ctx.clone(), data.clone()
-                        ).await.with_context(|| format!(
-                            "Resolving placeholder for Modal '{}' input '{}'",
-                            self.definition.id, input.id
-                        ))?;
+                        let placeholder =
+                            super::value::resolve(placeholder, ctx.clone(), data.clone())
+                                .await
+                                .with_context(|| {
+                                    format!(
+                                        "Resolving placeholder for Modal '{}' input '{}'",
+                                        self.definition.id, input.id
+                                    )
+                                })?;
                         anyhow::ensure!(
-                            placeholder.chars().count() <= crate::page::limits::MODAL_TEXT_INPUT_PLACEHOLDER_MAX_CHARS,
+                            placeholder.chars().count()
+                                <= crate::page::limits::MODAL_TEXT_INPUT_PLACEHOLDER_MAX_CHARS,
                             "Modal '{}' Text Input '{}' placeholder exceeds {} characters",
-                            self.definition.id, input.id, crate::page::limits::MODAL_TEXT_INPUT_PLACEHOLDER_MAX_CHARS
+                            self.definition.id,
+                            input.id,
+                            crate::page::limits::MODAL_TEXT_INPUT_PLACEHOLDER_MAX_CHARS
                         );
                         builder = builder.placeholder(placeholder);
                     }
-                    if let Some(min) = input.min_length { builder = builder.min_length(min); }
-                    if let Some(max) = input.max_length { builder = builder.max_length(max); }
-                    CreateModalComponent::Label(CreateLabel::input_text(label, builder).into_owned())
+                    if let Some(min) = input.min_length {
+                        builder = builder.min_length(min);
+                    }
+                    if let Some(max) = input.max_length {
+                        builder = builder.max_length(max);
+                    }
+                    CreateModalComponent::Label(
+                        CreateLabel::input_text(label, builder).into_owned(),
+                    )
                 }
-                I::StringSelect(input) | I::UserSelect(input) | I::RoleSelect(input)
-                | I::MentionableSelect(input) | I::ChannelSelect(input) => {
+                I::StringSelect(input)
+                | I::UserSelect(input)
+                | I::RoleSelect(input)
+                | I::MentionableSelect(input)
+                | I::ChannelSelect(input) => {
                     let mut options = Vec::with_capacity(input.options.len());
                     for option in &input.options {
-                        let option_label = super::value::resolve(&option.label, ctx.clone(), data.clone())
-                            .await.with_context(|| format!(
-                                "Resolving Modal '{}' input '{}' option label", self.definition.id, input.id
-                            ))?;
+                        let option_label =
+                            super::value::resolve(&option.label, ctx.clone(), data.clone())
+                                .await
+                                .with_context(|| {
+                                    format!(
+                                        "Resolving Modal '{}' input '{}' option label",
+                                        self.definition.id, input.id
+                                    )
+                                })?;
                         validate_label(&option_label, &self.definition.id, &input.id)?;
-                        let mut rendered_option = CreateSelectMenuOption::new(option_label, option.value.clone());
+                        let mut rendered_option =
+                            CreateSelectMenuOption::new(option_label, option.value.clone());
                         if let Some(description) = &option.description {
-                            let description = super::value::resolve(
-                                description, ctx.clone(), data.clone()
-                            ).await.with_context(|| format!(
-                                "Resolving Modal '{}' input '{}' option description", self.definition.id, input.id
-                            ))?;
+                            let description =
+                                super::value::resolve(description, ctx.clone(), data.clone())
+                                    .await
+                                    .with_context(|| {
+                                        format!(
+                                            "Resolving Modal '{}' input '{}' option description",
+                                            self.definition.id, input.id
+                                        )
+                                    })?;
                             validate_description(&description, &self.definition.id, &input.id)?;
                             rendered_option = rendered_option.description(description);
                         }
                         options.push(rendered_option);
                     }
                     let kind = match &self.definition.inputs[input_index] {
-                        I::StringSelect(_) => CreateSelectMenuKind::String { options: options.into() },
-                        I::UserSelect(_) => CreateSelectMenuKind::User { default_users: None },
-                        I::RoleSelect(_) => CreateSelectMenuKind::Role { default_roles: None },
+                        I::StringSelect(_) => CreateSelectMenuKind::String {
+                            options: options.into(),
+                        },
+                        I::UserSelect(_) => CreateSelectMenuKind::User {
+                            default_users: None,
+                        },
+                        I::RoleSelect(_) => CreateSelectMenuKind::Role {
+                            default_roles: None,
+                        },
                         I::MentionableSelect(_) => CreateSelectMenuKind::Mentionable {
-                            default_users: None, default_roles: None,
+                            default_users: None,
+                            default_roles: None,
                         },
                         I::ChannelSelect(_) => CreateSelectMenuKind::Channel {
-                            channel_types: None, default_channels: None,
+                            channel_types: None,
+                            default_channels: None,
                         },
                         _ => unreachable!("this match arm only handles select inputs"),
                     };
                     CreateModalComponent::Label(
-                        CreateLabel::select_menu(label, CreateSelectMenu::new(input.id.clone(), kind).required(true))
-                            .into_owned()
+                        CreateLabel::select_menu(
+                            label,
+                            CreateSelectMenu::new(input.id.clone(), kind).required(true),
+                        )
+                        .into_owned(),
                     )
                 }
                 I::FileUpload(input) => CreateModalComponent::Label(
                     CreateLabel::file_upload(
                         label,
                         CreateFileUpload::new(input.id.clone()).required(input.required),
-                    ).into_owned()
+                    )
+                    .into_owned(),
                 ),
                 I::RadioGroup(input) => {
                     let mut options = Vec::with_capacity(input.options.len());
                     for option in &input.options {
-                        let option_label = super::value::resolve(&option.label, ctx.clone(), data.clone()).await?;
+                        let option_label =
+                            super::value::resolve(&option.label, ctx.clone(), data.clone()).await?;
                         validate_label(&option_label, &self.definition.id, &input.id)?;
-                        let mut rendered = CreateRadioGroupOption::new(option_label, option.value.clone());
+                        let mut rendered =
+                            CreateRadioGroupOption::new(option_label, option.value.clone());
                         if let Some(description) = &option.description {
-                            let description = super::value::resolve(description, ctx.clone(), data.clone()).await?;
+                            let description =
+                                super::value::resolve(description, ctx.clone(), data.clone())
+                                    .await?;
                             validate_description(&description, &self.definition.id, &input.id)?;
                             rendered = rendered.description(description);
                         }
                         options.push(rendered);
                     }
-                    CreateModalComponent::Label(CreateLabel::radio_group(
-                        label, CreateRadioGroup::new(input.id.clone(), options).required(true),
-                    ).into_owned())
+                    CreateModalComponent::Label(
+                        CreateLabel::radio_group(
+                            label,
+                            CreateRadioGroup::new(input.id.clone(), options).required(true),
+                        )
+                        .into_owned(),
+                    )
                 }
                 I::CheckboxGroup(input) => {
                     let mut options = Vec::with_capacity(input.options.len());
                     for option in &input.options {
-                        let option_label = super::value::resolve(&option.label, ctx.clone(), data.clone()).await?;
+                        let option_label =
+                            super::value::resolve(&option.label, ctx.clone(), data.clone()).await?;
                         validate_label(&option_label, &self.definition.id, &input.id)?;
-                        let mut rendered = CreateCheckboxGroupOption::new(option_label, option.value.clone());
+                        let mut rendered =
+                            CreateCheckboxGroupOption::new(option_label, option.value.clone());
                         if let Some(description) = &option.description {
-                            let description = super::value::resolve(description, ctx.clone(), data.clone()).await?;
+                            let description =
+                                super::value::resolve(description, ctx.clone(), data.clone())
+                                    .await?;
                             validate_description(&description, &self.definition.id, &input.id)?;
                             rendered = rendered.description(description);
                         }
                         options.push(rendered);
                     }
-                    CreateModalComponent::Label(CreateLabel::checkbox_group(
-                        label, CreateCheckboxGroup::new(input.id.clone(), options),
-                    ).into_owned())
+                    CreateModalComponent::Label(
+                        CreateLabel::checkbox_group(
+                            label,
+                            CreateCheckboxGroup::new(input.id.clone(), options),
+                        )
+                        .into_owned(),
+                    )
                 }
-                I::Checkbox(input) => CreateModalComponent::Label(CreateLabel::checkbox(
-                    label, CreateCheckbox::new(input.id.clone()).default_selected(input.default),
-                ).into_owned()),
+                I::Checkbox(input) => CreateModalComponent::Label(
+                    CreateLabel::checkbox(
+                        label,
+                        CreateCheckbox::new(input.id.clone()).default_selected(input.default),
+                    )
+                    .into_owned(),
+                ),
             };
             components.push(rendered);
         }
@@ -542,9 +633,12 @@ where
             execution_id: self.definition.submit.id.clone(),
             serialized_data: serialized_data.clone(),
         };
-        app.store().insert(record).await.with_context(|| format!(
-            "Persisting submit execution for Modal '{}'", self.definition.id
-        ))?;
+        app.store().insert(record).await.with_context(|| {
+            format!(
+                "Persisting submit execution for Modal '{}'",
+                self.definition.id
+            )
+        })?;
 
         Ok(ModalRender {
             custom_id: custom_id.0,

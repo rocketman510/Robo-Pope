@@ -24,8 +24,8 @@ use robo_pope::{
         },
     },
     page::{
-        Button, ButtonStyle, Container, Element, LinkButton, MediaGallery, Modal,
-        Page, Section, SelectOption, Separator, StringSelect, TextInputStyle, Thumbnail,
+        Button, ButtonStyle, Container, Element, LinkButton, MediaGallery, Modal, Page, Section,
+        SelectOption, Separator, StringSelect, TextInputStyle, Thumbnail,
     },
 };
 use serde::{Deserialize, Serialize};
@@ -139,7 +139,8 @@ fn component_interaction(custom_id: &str, component_type: u64, values: &[&str]) 
         "data": data
     });
 
-    serde_json::from_str(&payload.to_string()).expect("Component interaction fixture should deserialize")
+    serde_json::from_str(&payload.to_string())
+        .expect("Component interaction fixture should deserialize")
 }
 
 fn button_interaction(custom_id: &str) -> Interaction {
@@ -208,12 +209,15 @@ async fn read_http_request(stream: &mut TcpStream) -> String {
             if let Some(index) = bytes.windows(4).position(|window| window == b"\r\n\r\n") {
                 let end = index + 4;
                 let headers = String::from_utf8_lossy(&bytes[..end]);
-                let length = headers.lines().find_map(|line| {
-                    let (name, value) = line.split_once(':')?;
-                    name.eq_ignore_ascii_case("content-length")
-                        .then(|| value.trim().parse::<usize>().ok())
-                        .flatten()
-                }).unwrap_or(0);
+                let length = headers
+                    .lines()
+                    .find_map(|line| {
+                        let (name, value) = line.split_once(':')?;
+                        name.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<usize>().ok())
+                            .flatten()
+                    })
+                    .unwrap_or(0);
                 header_end = Some(end);
                 expected_len = Some(length);
             }
@@ -247,7 +251,10 @@ async fn mock_discord() -> (String, JoinHandle<String>) {
             MESSAGE_JSON.len(),
             MESSAGE_JSON
         );
-        stream.write_all(response.as_bytes()).await.expect("write mock response");
+        stream
+            .write_all(response.as_bytes())
+            .await
+            .expect("write mock response");
         stream.shutdown().await.expect("close mock response");
         request
     });
@@ -392,7 +399,11 @@ async fn public_page_api_renders_dynamic_values_frames_and_components_and_persis
     assert!(text.contains("First"));
     assert!(text.contains("Second"));
     assert!(text.contains("Frame for Integration Tester"));
-    assert_eq!(frame_calls.load(Ordering::SeqCst), 1, "Frame resolves once per render");
+    assert_eq!(
+        frame_calls.load(Ordering::SeqCst),
+        1,
+        "Frame resolves once per render"
+    );
 
     let button_id = derive_custom_id("integration-showcase", "refresh", &bytes).unwrap();
     let select_id = derive_custom_id("integration-showcase", "choose", &bytes).unwrap();
@@ -414,7 +425,12 @@ async fn public_page_api_renders_dynamic_values_frames_and_components_and_persis
     assert_eq!(button_record.serialized_data, bytes);
     assert_eq!(select_record.execution_id, "choose");
 
-    let link_id = derive_custom_id("integration-showcase", "repository-link", &serialized_data(&data)).unwrap();
+    let link_id = derive_custom_id(
+        "integration-showcase",
+        "repository-link",
+        &serialized_data(&data),
+    )
+    .unwrap();
     assert!(
         app.store().resolve(&link_id).await.unwrap().is_none(),
         "URL LinkButtons must not create callback routes"
@@ -426,12 +442,14 @@ async fn button_dispatch_restores_page_data_updates_typed_database_and_edits_the
     let (app, server) = app_with_mock_discord().await;
     let page = app
         .page::<DemoData>("integration-refresh")
-        .add_text(|ctx: RenderCtx<DemoDatabase>, _data: Arc<DemoData>| async move {
-            Ok(format!(
-                "Button clicks: {}",
-                ctx.app.db.button_clicks.load(Ordering::SeqCst)
-            ))
-        })
+        .add_text(
+            |ctx: RenderCtx<DemoDatabase>, _data: Arc<DemoData>| async move {
+                Ok(format!(
+                    "Button clicks: {}",
+                    ctx.app.db.button_clicks.load(Ordering::SeqCst)
+                ))
+            },
+        )
         .add_button_row((
             Button::new(
                 "Refresh",
@@ -440,7 +458,11 @@ async fn button_dispatch_restores_page_data_updates_typed_database_and_edits_the
                 None,
                 false,
                 |ctx: Ctx<DemoDatabase>, data: DemoData| async move {
-                    assert_eq!(data, demo_data(), "router should restore the serialized Page data");
+                    assert_eq!(
+                        data,
+                        demo_data(),
+                        "router should restore the serialized Page data"
+                    );
                     ctx.app.db.button_clicks.fetch_add(1, Ordering::SeqCst);
 
                     let updated = ctx
@@ -462,7 +484,8 @@ async fn button_dispatch_restores_page_data_updates_typed_database_and_edits_the
         .unwrap();
 
     let data = demo_data();
-    let custom_id = derive_custom_id("integration-refresh", "refresh", &serialized_data(&data)).unwrap();
+    let custom_id =
+        derive_custom_id("integration-refresh", "refresh", &serialized_data(&data)).unwrap();
     page.render(&app, data).await.unwrap();
 
     app.dispatch_interaction(button_interaction(&custom_id.0))
@@ -496,7 +519,8 @@ async fn string_select_dispatch_restores_selected_values_and_replies() {
             |ctx: Ctx<DemoDatabase>, data: DemoData, selected: Vec<String>| async move {
                 assert_eq!(data.username, "Integration Tester");
                 *ctx.app.db.selections.lock().unwrap() = selected.clone();
-                ctx.reply(format!("Selected: {}", selected.join(", "))).await?;
+                ctx.reply(format!("Selected: {}", selected.join(", ")))
+                    .await?;
                 Ok(())
             },
         ))
@@ -504,7 +528,8 @@ async fn string_select_dispatch_restores_selected_values_and_replies() {
         .unwrap();
 
     let data = demo_data();
-    let custom_id = derive_custom_id("integration-selection", "choose", &serialized_data(&data)).unwrap();
+    let custom_id =
+        derive_custom_id("integration-selection", "choose", &serialized_data(&data)).unwrap();
     page.render(&app, data).await.unwrap();
 
     app.dispatch_interaction(string_select_interaction(&custom_id.0, &["beta", "gamma"]))
@@ -562,7 +587,12 @@ async fn button_callback_queries_renders_and_opens_a_registered_modal() {
         .unwrap();
 
     let data = demo_data();
-    let custom_id = derive_custom_id("integration-open-modal", "open-form", &serialized_data(&data)).unwrap();
+    let custom_id = derive_custom_id(
+        "integration-open-modal",
+        "open-form",
+        &serialized_data(&data),
+    )
+    .unwrap();
     page.render(&app, data).await.unwrap();
 
     app.dispatch_interaction(button_interaction(&custom_id.0))
@@ -595,7 +625,11 @@ async fn modal_submit_dispatch_deserializes_typed_form_data_and_replies() {
         .add_text_input("message", "Your message", TextInputStyle::Short)
         .on_submit_typed(
             |ctx: Ctx<DemoDatabase>, data: DemoData, form: DemoForm| async move {
-                assert_eq!(data, demo_data(), "Modal routing should restore its original data");
+                assert_eq!(
+                    data,
+                    demo_data(),
+                    "Modal routing should restore its original data"
+                );
                 *ctx.app.db.submitted_message.lock().unwrap() = Some(form.message.clone());
                 ctx.reply(format!("Received: {}", form.message)).await?;
                 Ok(())
@@ -618,9 +652,12 @@ async fn modal_submit_dispatch_deserializes_typed_form_data_and_replies() {
         .unwrap();
     modal.render(&app, data).await.unwrap();
 
-    app.dispatch_interaction(modal_submit_interaction(&custom_id.0, "Hello from the form"))
-        .await
-        .expect("Modal submission should route and deserialize its input");
+    app.dispatch_interaction(modal_submit_interaction(
+        &custom_id.0,
+        "Hello from the form",
+    ))
+    .await
+    .expect("Modal submission should route and deserialize its input");
 
     let request = server.await.expect("mock Discord request should finish");
     let payload = assert_interaction_callback(&request, 4);
@@ -630,7 +667,6 @@ async fn modal_submit_dispatch_deserializes_typed_form_data_and_replies() {
     );
     assert_eq!(payload["data"]["content"], "Received: Hello from the form");
 }
-
 
 #[tokio::test]
 async fn frame_generated_button_is_registered_and_dispatched_by_its_page_execution_id() {
@@ -692,21 +728,23 @@ async fn invalid_resolved_frame_does_not_persist_any_of_its_interaction_routes()
     let app = memory_app();
     let page = app
         .page::<DemoData>("integration-invalid-frame")
-        .add_frame(|_ctx: RenderCtx<DemoDatabase>, _data: Arc<DemoData>| async move {
-            let mut elements = Vec::new();
-            for index in 0..21 {
-                let id = format!("overflow-{index}");
-                elements.push(Element::button(Button::new(
-                    format!("Button {index}"),
-                    id,
-                    ButtonStyle::Primary,
-                    None,
-                    false,
-                    |_ctx: Ctx<DemoDatabase>, _data: DemoData| async move { Ok(()) },
-                )));
-            }
-            Ok(elements)
-        })
+        .add_frame(
+            |_ctx: RenderCtx<DemoDatabase>, _data: Arc<DemoData>| async move {
+                let mut elements = Vec::new();
+                for index in 0..21 {
+                    let id = format!("overflow-{index}");
+                    elements.push(Element::button(Button::new(
+                        format!("Button {index}"),
+                        id,
+                        ButtonStyle::Primary,
+                        None,
+                        false,
+                        |_ctx: Ctx<DemoDatabase>, _data: DemoData| async move { Ok(()) },
+                    )));
+                }
+                Ok(elements)
+            },
+        )
         .register(&app)
         .unwrap();
 

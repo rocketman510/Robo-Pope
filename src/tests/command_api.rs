@@ -3,13 +3,13 @@ use std::sync::{Arc, Mutex};
 
 use serenity::all::{ChannelType, CommandType, CreateCommand, GuildId};
 
+use crate::app::BoxFuture;
 use crate::app::command::{
-    AuditInvocation, AuditOutcome, CommandOption, CommandOptionKind, CommandScope,
-    CommandAuditStore, CommandExecutionStatus, CommandSyncTransport, SqliteAuditStore,
+    AuditInvocation, AuditOutcome, CommandAuditStore, CommandExecutionStatus, CommandOption,
+    CommandOptionKind, CommandScope, CommandSyncTransport, SqliteAuditStore,
 };
 use crate::app::context::Ctx;
 use crate::app::message_indexer::{MessageDatabase, MessageInput};
-use crate::app::BoxFuture;
 use crate::tests::support;
 
 #[test]
@@ -101,13 +101,9 @@ fn validates_option_tree_before_registration() {
         .chat_input_command("bad-autocomplete")
         .description("Invalid autocomplete configuration.")
         .add_option(
-            CommandOption::new(
-                CommandOptionKind::String,
-                "query",
-                "A search query.",
-            )
-            .autocomplete(true)
-            .add_string_choice("Example", "example"),
+            CommandOption::new(CommandOptionKind::String, "query", "A search query.")
+                .autocomplete(true)
+                .add_string_choice("Example", "example"),
         )
         .register(&app);
     assert!(incompatible.is_err());
@@ -127,7 +123,12 @@ fn preserves_per_command_scope_and_managed_empty_scopes() {
 
     let snapshot = app.commands.snapshot().unwrap();
     assert_eq!(snapshot.len(), 1);
-    assert!(app.commands.managed_scopes().unwrap().contains(&empty_guild));
+    assert!(
+        app.commands
+            .managed_scopes()
+            .unwrap()
+            .contains(&empty_guild)
+    );
 }
 
 #[test]
@@ -139,20 +140,11 @@ fn option_trees_support_nested_subcommands() {
         "Moderation commands.",
     )
     .add_sub_option(
-        CommandOption::new(
-            CommandOptionKind::SubCommand,
-            "note",
-            "Add a note.",
-        )
-        .add_sub_option(
-            CommandOption::new(
-                CommandOptionKind::String,
-                "reason",
-                "The note text.",
-            )
-            .required(true)
-            .min_length(1)
-            .max_length(200),
+        CommandOption::new(CommandOptionKind::SubCommand, "note", "Add a note.").add_sub_option(
+            CommandOption::new(CommandOptionKind::String, "reason", "The note text.")
+                .required(true)
+                .min_length(1)
+                .max_length(200),
         ),
     );
 
@@ -185,7 +177,10 @@ impl CommandSyncTransport for RecordingTransport {
     ) -> BoxFuture<'a, anyhow::Result<()>> {
         let serialized = serde_json::to_value(commands).unwrap();
         let commands = serialized.as_array().unwrap().clone();
-        self.calls.lock().unwrap().push(SyncCall { guild_id: None, commands });
+        self.calls.lock().unwrap().push(SyncCall {
+            guild_id: None,
+            commands,
+        });
         Box::pin(async { Ok(()) })
     }
 
@@ -196,10 +191,17 @@ impl CommandSyncTransport for RecordingTransport {
     ) -> BoxFuture<'a, anyhow::Result<()>> {
         let serialized = serde_json::to_value(commands).unwrap();
         let commands = serialized.as_array().unwrap().clone();
-        self.calls.lock().unwrap().push(SyncCall { guild_id: Some(guild_id), commands });
+        self.calls.lock().unwrap().push(SyncCall {
+            guild_id: Some(guild_id),
+            commands,
+        });
         let fails = self.failing_guilds.contains(&guild_id.get());
         Box::pin(async move {
-            if fails { Err(anyhow::anyhow!("simulated guild overwrite failure")) } else { Ok(()) }
+            if fails {
+                Err(anyhow::anyhow!("simulated guild overwrite failure"))
+            } else {
+                Ok(())
+            }
         })
     }
 }
@@ -207,7 +209,9 @@ impl CommandSyncTransport for RecordingTransport {
 #[test]
 fn slash_commands_support_both_context_only_and_typed_input_callbacks() {
     #[derive(Debug, serde::Deserialize, PartialEq)]
-    struct Options { count: i64 }
+    struct Options {
+        count: i64,
+    }
 
     let app = support::app();
     app.chat_input_command("ping")
@@ -218,7 +222,9 @@ fn slash_commands_support_both_context_only_and_typed_input_callbacks() {
 
     app.chat_input_command("count")
         .description("Reads a numeric count.")
-        .add_option(CommandOption::new(CommandOptionKind::Integer, "count", "The count.").required(true))
+        .add_option(
+            CommandOption::new(CommandOptionKind::Integer, "count", "The count.").required(true),
+        )
         .on_execute_with_input(|_ctx: Ctx<Arc<()>>, input| async move {
             let options: Options = input.deserialize()?;
             anyhow::ensure!(options.count > 0, "count must be positive");
@@ -234,15 +240,19 @@ async fn synchronization_bulk_overwrites_every_type_by_its_own_scope_and_keeps_e
     let guild = GuildId::new(100);
     let empty_guild = GuildId::new(200);
 
-    app.chat_input_command("ping").description("A global slash command.")
-        .register(&app).unwrap();
+    app.chat_input_command("ping")
+        .description("A global slash command.")
+        .register(&app)
+        .unwrap();
     app.user_command("Inspect").register(&app).unwrap();
     app.message_command("Inspect").register(&app).unwrap();
     app.chat_input_command("guild-only")
         .description("A guild command.")
         .scope(CommandScope::Guild(guild))
-        .register(&app).unwrap();
-    app.manage_command_scope(CommandScope::Guild(empty_guild)).unwrap();
+        .register(&app)
+        .unwrap();
+    app.manage_command_scope(CommandScope::Guild(empty_guild))
+        .unwrap();
 
     let transport = RecordingTransport {
         calls: Mutex::new(Vec::new()),
@@ -250,22 +260,46 @@ async fn synchronization_bulk_overwrites_every_type_by_its_own_scope_and_keeps_e
     };
     let report = app.sync_commands_with_transport(&transport).await.unwrap();
     assert_eq!(report.scopes.len(), 3);
-    assert_eq!(report.scopes.iter().filter(|scope| scope.error.is_some()).count(), 1);
+    assert_eq!(
+        report
+            .scopes
+            .iter()
+            .filter(|scope| scope.error.is_some())
+            .count(),
+        1
+    );
     assert!(!report.all_succeeded());
 
     let calls = transport.calls.lock().unwrap();
     let global = calls.iter().find(|call| call.guild_id.is_none()).unwrap();
     assert_eq!(global.commands.len(), 3);
-    let kinds: HashSet<_> = global.commands.iter()
-        .map(|command| command.get("type").and_then(serde_json::Value::as_u64).unwrap())
+    let kinds: HashSet<_> = global
+        .commands
+        .iter()
+        .map(|command| {
+            command
+                .get("type")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap()
+        })
         .collect();
     assert_eq!(kinds, HashSet::from([1, 2, 3]));
 
-    let guild_call = calls.iter().find(|call| call.guild_id == Some(guild)).unwrap();
+    let guild_call = calls
+        .iter()
+        .find(|call| call.guild_id == Some(guild))
+        .unwrap();
     assert_eq!(guild_call.commands.len(), 1);
-    let empty_call = calls.iter().find(|call| call.guild_id == Some(empty_guild)).unwrap();
+    let empty_call = calls
+        .iter()
+        .find(|call| call.guild_id == Some(empty_guild))
+        .unwrap();
     assert!(empty_call.commands.is_empty());
-    assert_eq!(calls.len(), 3, "a failed scope must not prevent later scopes from being attempted");
+    assert_eq!(
+        calls.len(),
+        3,
+        "a failed scope must not prevent later scopes from being attempted"
+    );
 }
 
 #[tokio::test]
@@ -284,7 +318,11 @@ async fn audit_store_round_trips_snowflakes_and_pending_invocations() {
     );
 
     store.begin_invocation(record.clone()).await.unwrap();
-    let stored = store.find_invocation(&record.interaction_id).await.unwrap().unwrap();
+    let stored = store
+        .find_invocation(&record.interaction_id)
+        .await
+        .unwrap()
+        .unwrap();
 
     assert_eq!(stored.interaction_id, record.interaction_id);
     assert_eq!(stored.application_command_id, record.application_command_id);
@@ -319,19 +357,45 @@ async fn audit_store_preserves_context_targets_roles_permissions_and_untrusted_t
     );
 
     store.begin_invocation(record.clone()).await.unwrap();
-    let found = store.find_invocation(&record.interaction_id).await.unwrap().unwrap();
+    let found = store
+        .find_invocation(&record.interaction_id)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(found.command_name, "x'); DROP --");
-    assert_eq!(found.target_message_id.as_deref(), Some("900000000000000016"));
-    assert_eq!(found.target_message_channel_id.as_deref(), Some("900000000000000017"));
-    assert_eq!(found.target_message_author_id.as_deref(), Some("900000000000000018"));
+    assert_eq!(
+        found.target_message_id.as_deref(),
+        Some("900000000000000016")
+    );
+    assert_eq!(
+        found.target_message_channel_id.as_deref(),
+        Some("900000000000000017")
+    );
+    assert_eq!(
+        found.target_message_author_id.as_deref(),
+        Some("900000000000000018")
+    );
     assert_eq!(found.actor_role_ids_json, r#"["900000000000000019"]"#);
     assert_eq!(found.permissions_snapshot.as_deref(), Some("1099511627776"));
     let options: serde_json::Value = serde_json::from_str(&found.options_json).unwrap();
     assert_eq!(options["text"], untrusted);
 
-    store.finish_invocation(&record.interaction_id, AuditOutcome::Failed(untrusted.to_owned()), "2026-12-08T12:01:00Z").await.unwrap();
+    store
+        .finish_invocation(
+            &record.interaction_id,
+            AuditOutcome::Failed(untrusted.to_owned()),
+            "2026-12-08T12:01:00Z",
+        )
+        .await
+        .unwrap();
     assert_eq!(
-        store.find_invocation(&record.interaction_id).await.unwrap().unwrap().error_code.as_deref(),
+        store
+            .find_invocation(&record.interaction_id)
+            .await
+            .unwrap()
+            .unwrap()
+            .error_code
+            .as_deref(),
         Some(untrusted)
     );
 }
@@ -363,23 +427,34 @@ async fn audit_sql_treats_untrusted_values_as_data_and_rejects_rewrites() {
         .await
         .unwrap();
 
-    let stored = store.find_invocation(&record.interaction_id).await.unwrap().unwrap();
+    let stored = store
+        .find_invocation(&record.interaction_id)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(stored.command_name, "x'); DROP --");
     assert_eq!(stored.error_code.as_deref(), Some(injection));
     assert_eq!(stored.status, CommandExecutionStatus::Failed);
 
-    assert!(store
-        .finish_invocation(
-            &record.interaction_id,
-            AuditOutcome::Succeeded,
-            "2026-12-08T12:02:00Z",
-        )
-        .await
-        .is_err());
+    assert!(
+        store
+            .finish_invocation(
+                &record.interaction_id,
+                AuditOutcome::Succeeded,
+                "2026-12-08T12:02:00Z",
+            )
+            .await
+            .is_err()
+    );
 
-    assert!(store.find_invocation(&record.interaction_id).await.unwrap().is_some());
+    assert!(
+        store
+            .find_invocation(&record.interaction_id)
+            .await
+            .unwrap()
+            .is_some()
+    );
 }
-
 
 fn command_interaction(
     interaction_id: &str,
@@ -427,7 +502,8 @@ fn command_interaction(
         payload["data"]["target_id"] = serde_json::Value::String(target_id.to_owned());
     }
 
-    serde_json::from_str(&payload.to_string()).expect("application command fixture should deserialize")
+    serde_json::from_str(&payload.to_string())
+        .expect("application command fixture should deserialize")
 }
 
 fn test_message(id: &str, channel_id: &str, author_id: &str) -> serde_json::Value {
@@ -491,14 +567,26 @@ async fn slash_dispatch_uses_guild_override_then_global_fallback_and_audits_comp
         .unwrap();
 
     let guild_override = command_interaction(
-        "900000000000000101", "800000000000000101", "route-test",
-        1, Some("900"), None, serde_json::json!([]), serde_json::json!({}),
+        "900000000000000101",
+        "800000000000000101",
+        "route-test",
+        1,
+        Some("900"),
+        None,
+        serde_json::json!([]),
+        serde_json::json!({}),
     );
     app.dispatch_interaction(guild_override).await.unwrap();
 
     let global_fallback = command_interaction(
-        "900000000000000102", "800000000000000102", "route-test",
-        1, Some("901"), None, serde_json::json!([]), serde_json::json!({}),
+        "900000000000000102",
+        "800000000000000102",
+        "route-test",
+        1,
+        Some("901"),
+        None,
+        serde_json::json!([]),
+        serde_json::json!({}),
     );
     app.dispatch_interaction(global_fallback).await.unwrap();
 
@@ -507,12 +595,20 @@ async fn slash_dispatch_uses_guild_override_then_global_fallback_and_audits_comp
         vec!["guild-900".to_owned(), "global".to_owned()]
     );
 
-    let override_audit = audit.find_invocation("900000000000000101").await.unwrap().unwrap();
+    let override_audit = audit
+        .find_invocation("900000000000000101")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(override_audit.status, CommandExecutionStatus::Succeeded);
     assert_eq!(override_audit.guild_id.as_deref(), Some("900"));
     assert!(override_audit.completed_at.is_some());
 
-    let fallback_audit = audit.find_invocation("900000000000000102").await.unwrap().unwrap();
+    let fallback_audit = audit
+        .find_invocation("900000000000000102")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(fallback_audit.status, CommandExecutionStatus::Succeeded);
     assert_eq!(fallback_audit.guild_id.as_deref(), Some("901"));
 }
@@ -533,8 +629,7 @@ async fn slash_dispatch_normalizes_options_and_records_pending_before_callback()
     app.chat_input_command("count")
         .description("Reads a count.")
         .add_option(
-            CommandOption::new(CommandOptionKind::Integer, "count", "Count value.")
-                .required(true),
+            CommandOption::new(CommandOptionKind::Integer, "count", "Count value.").required(true),
         )
         .on_execute_with_input(move |_ctx: Ctx<Arc<()>>, input| {
             let pending = callback_pending.clone();
@@ -546,7 +641,10 @@ async fn slash_dispatch_normalizes_options_and_records_pending_before_callback()
                     .expect("invocation must exist before handler execution");
                 *pending.lock().unwrap() = stored.status == CommandExecutionStatus::Pending;
                 let parsed: CountOptions = input.deserialize()?;
-                anyhow::ensure!(parsed == CountOptions { count: 42 }, "incorrect option conversion");
+                anyhow::ensure!(
+                    parsed == CountOptions { count: 42 },
+                    "incorrect option conversion"
+                );
                 Ok(())
             }
         })
@@ -554,15 +652,23 @@ async fn slash_dispatch_normalizes_options_and_records_pending_before_callback()
         .unwrap();
 
     let interaction = command_interaction(
-        "900000000000000103", "800000000000000103", "count",
-        1, Some("900"), None,
+        "900000000000000103",
+        "800000000000000103",
+        "count",
+        1,
+        Some("900"),
+        None,
         serde_json::json!([{"name":"count","type":4,"value":42}]),
         serde_json::json!({}),
     );
     app.dispatch_interaction(interaction).await.unwrap();
 
     assert!(*observed_pending.lock().unwrap());
-    let stored = audit.find_invocation("900000000000000103").await.unwrap().unwrap();
+    let stored = audit
+        .find_invocation("900000000000000103")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(
         serde_json::from_str::<serde_json::Value>(&stored.options_json).unwrap(),
         serde_json::json!([{"name":"count","type":4,"value":42}])
@@ -583,7 +689,10 @@ async fn user_and_message_context_commands_receive_resolved_targets_and_audit_im
             let seen = seen_user.clone();
             async move {
                 *seen.lock().unwrap() = Some(target.id.to_string());
-                anyhow::ensure!(target.user.name == "selected-user", "incorrect resolved user");
+                anyhow::ensure!(
+                    target.user.name == "selected-user",
+                    "incorrect resolved user"
+                );
                 Ok(())
             }
         })
@@ -600,7 +709,10 @@ async fn user_and_message_context_commands_receive_resolved_targets_and_audit_im
                     target.channel_id.to_string(),
                     target.author_id.to_string(),
                 ));
-                anyhow::ensure!(target.message.content == "selected message content", "incorrect resolved message");
+                anyhow::ensure!(
+                    target.message.content == "selected message content",
+                    "incorrect resolved message"
+                );
                 Ok(())
             }
         })
@@ -615,16 +727,26 @@ async fn user_and_message_context_commands_receive_resolved_targets_and_audit_im
         "avatar": null
     });
     let user_interaction = command_interaction(
-        "900000000000000104", "800000000000000104", "Inspect",
-        2, Some("900"), Some("700"), serde_json::json!([]),
+        "900000000000000104",
+        "800000000000000104",
+        "Inspect",
+        2,
+        Some("900"),
+        Some("700"),
+        serde_json::json!([]),
         serde_json::json!({"users":{"700":user}}),
     );
     app.dispatch_interaction(user_interaction).await.unwrap();
     assert_eq!(*user_target_seen.lock().unwrap(), Some("700".to_owned()));
 
     let message_interaction = command_interaction(
-        "900000000000000105", "800000000000000105", "Inspect",
-        3, Some("900"), Some("710"), serde_json::json!([]),
+        "900000000000000105",
+        "800000000000000105",
+        "Inspect",
+        3,
+        Some("900"),
+        Some("710"),
+        serde_json::json!([]),
         serde_json::json!({"messages":{"710":test_message("710","300","720")}}),
     );
     app.dispatch_interaction(message_interaction).await.unwrap();
@@ -633,14 +755,28 @@ async fn user_and_message_context_commands_receive_resolved_targets_and_audit_im
         Some(("710".to_owned(), "300".to_owned(), "720".to_owned()))
     );
 
-    let user_audit = audit.find_invocation("900000000000000104").await.unwrap().unwrap();
+    let user_audit = audit
+        .find_invocation("900000000000000104")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(user_audit.target_user_id.as_deref(), Some("700"));
     assert_eq!(user_audit.status, CommandExecutionStatus::Succeeded);
 
-    let message_audit = audit.find_invocation("900000000000000105").await.unwrap().unwrap();
+    let message_audit = audit
+        .find_invocation("900000000000000105")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(message_audit.target_message_id.as_deref(), Some("710"));
-    assert_eq!(message_audit.target_message_channel_id.as_deref(), Some("300"));
-    assert_eq!(message_audit.target_message_author_id.as_deref(), Some("720"));
+    assert_eq!(
+        message_audit.target_message_channel_id.as_deref(),
+        Some("300")
+    );
+    assert_eq!(
+        message_audit.target_message_author_id.as_deref(),
+        Some("720")
+    );
     assert_eq!(message_audit.status, CommandExecutionStatus::Succeeded);
 }
 
@@ -664,24 +800,45 @@ async fn callback_failure_is_recorded_and_duplicate_interaction_does_not_execute
         .unwrap();
 
     let first = command_interaction(
-        "900000000000000106", "800000000000000106", "fails",
-        1, None, None, serde_json::json!([]), serde_json::json!({}),
+        "900000000000000106",
+        "800000000000000106",
+        "fails",
+        1,
+        None,
+        None,
+        serde_json::json!([]),
+        serde_json::json!({}),
     );
     assert!(app.dispatch_interaction(first).await.is_err());
 
     let duplicate = command_interaction(
-        "900000000000000106", "800000000000000106", "fails",
-        1, None, None, serde_json::json!([]), serde_json::json!({}),
+        "900000000000000106",
+        "800000000000000106",
+        "fails",
+        1,
+        None,
+        None,
+        serde_json::json!([]),
+        serde_json::json!({}),
     );
     assert!(app.dispatch_interaction(duplicate).await.is_err());
 
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-    let stored = audit.find_invocation("900000000000000106").await.unwrap().unwrap();
+    let stored = audit
+        .find_invocation("900000000000000106")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(stored.status, CommandExecutionStatus::Failed);
     assert_eq!(stored.error_code.as_deref(), Some("callback_error"));
-    assert!(!stored.error_code.as_deref().unwrap().contains("private callback detail"));
+    assert!(
+        !stored
+            .error_code
+            .as_deref()
+            .unwrap()
+            .contains("private callback detail")
+    );
 }
-
 
 struct FailingAuditStore;
 
@@ -729,8 +886,14 @@ async fn audit_insert_failure_prevents_callback_execution() {
         .unwrap();
 
     let interaction = command_interaction(
-        "900000000000000107", "800000000000000107", "protected",
-        1, None, None, serde_json::json!([]), serde_json::json!({}),
+        "900000000000000107",
+        "800000000000000107",
+        "protected",
+        1,
+        None,
+        None,
+        serde_json::json!([]),
+        serde_json::json!({}),
     );
 
     let error = app.dispatch_interaction(interaction).await.unwrap_err();
@@ -740,9 +903,8 @@ async fn audit_insert_failure_prevents_callback_execution() {
 
 #[tokio::test]
 async fn guild_only_command_never_matches_another_guild() {
-    let app = support::app().with_audit_store(
-        Arc::new(SqliteAuditStore::open(":memory:").await.unwrap())
-    );
+    let app = support::app()
+        .with_audit_store(Arc::new(SqliteAuditStore::open(":memory:").await.unwrap()));
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let callback_calls = calls.clone();
 
@@ -760,8 +922,14 @@ async fn guild_only_command_never_matches_another_guild() {
         .unwrap();
 
     let foreign_guild = command_interaction(
-        "900000000000000108", "800000000000000108", "guild-only",
-        1, Some("901"), None, serde_json::json!([]), serde_json::json!({}),
+        "900000000000000108",
+        "800000000000000108",
+        "guild-only",
+        1,
+        Some("901"),
+        None,
+        serde_json::json!([]),
+        serde_json::json!({}),
     );
 
     assert!(app.dispatch_interaction(foreign_guild).await.is_err());
@@ -778,8 +946,7 @@ async fn malformed_or_mismatched_option_types_are_rejected_before_audit_and_call
     app.chat_input_command("typed")
         .description("Expects a string.")
         .add_option(
-            CommandOption::new(CommandOptionKind::String, "text", "Text value.")
-                .required(true),
+            CommandOption::new(CommandOptionKind::String, "text", "Text value.").required(true),
         )
         .on_execute_with_input(move |_ctx: Ctx<Arc<()>>, _input| {
             let calls = callback_calls.clone();
@@ -792,21 +959,43 @@ async fn malformed_or_mismatched_option_types_are_rejected_before_audit_and_call
         .unwrap();
 
     let wrong_type = command_interaction(
-        "900000000000000109", "800000000000000109", "typed",
-        1, None, None,
+        "900000000000000109",
+        "800000000000000109",
+        "typed",
+        1,
+        None,
+        None,
         serde_json::json!([{"name":"text","type":4,"value":42}]),
         serde_json::json!({}),
     );
     assert!(app.dispatch_interaction(wrong_type).await.is_err());
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
-    assert!(audit.find_invocation("900000000000000109").await.unwrap().is_none());
+    assert!(
+        audit
+            .find_invocation("900000000000000109")
+            .await
+            .unwrap()
+            .is_none()
+    );
 
     let missing_required = command_interaction(
-        "900000000000000110", "800000000000000110", "typed",
-        1, None, None, serde_json::json!([]), serde_json::json!({}),
+        "900000000000000110",
+        "800000000000000110",
+        "typed",
+        1,
+        None,
+        None,
+        serde_json::json!([]),
+        serde_json::json!({}),
     );
     assert!(app.dispatch_interaction(missing_required).await.is_err());
-    assert!(audit.find_invocation("900000000000000110").await.unwrap().is_none());
+    assert!(
+        audit
+            .find_invocation("900000000000000110")
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[tokio::test]
@@ -835,14 +1024,25 @@ async fn forged_context_menu_target_id_cannot_resolve_an_unrelated_user() {
         "avatar": null
     });
     let forged_target = command_interaction(
-        "900000000000000111", "800000000000000111", "Inspect",
-        2, Some("900"), Some("701"), serde_json::json!([]),
+        "900000000000000111",
+        "800000000000000111",
+        "Inspect",
+        2,
+        Some("900"),
+        Some("701"),
+        serde_json::json!([]),
         serde_json::json!({"users":{"702":unrelated_user}}),
     );
 
     assert!(app.dispatch_interaction(forged_target).await.is_err());
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
-    assert!(audit.find_invocation("900000000000000111").await.unwrap().is_none());
+    assert!(
+        audit
+            .find_invocation("900000000000000111")
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[tokio::test]
@@ -866,12 +1066,24 @@ async fn concurrent_duplicate_interactions_execute_at_most_once() {
         .unwrap();
 
     let first = command_interaction(
-        "900000000000000112", "800000000000000112", "once",
-        1, None, None, serde_json::json!([]), serde_json::json!({}),
+        "900000000000000112",
+        "800000000000000112",
+        "once",
+        1,
+        None,
+        None,
+        serde_json::json!([]),
+        serde_json::json!({}),
     );
     let second = command_interaction(
-        "900000000000000112", "800000000000000112", "once",
-        1, None, None, serde_json::json!([]), serde_json::json!({}),
+        "900000000000000112",
+        "800000000000000112",
+        "once",
+        1,
+        None,
+        None,
+        serde_json::json!([]),
+        serde_json::json!({}),
     );
 
     let (first_result, second_result) = tokio::join!(
@@ -880,16 +1092,20 @@ async fn concurrent_duplicate_interactions_execute_at_most_once() {
     );
     assert_ne!(first_result.is_ok(), second_result.is_ok());
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-    let stored = audit.find_invocation("900000000000000112").await.unwrap().unwrap();
+    let stored = audit
+        .find_invocation("900000000000000112")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(stored.status, CommandExecutionStatus::Succeeded);
 }
-
 
 #[test]
 fn localized_numeric_choices_and_choice_bounds_are_validated() {
     let app = support::app();
 
-    let out_of_bounds = app.chat_input_command("bad-choice")
+    let out_of_bounds = app
+        .chat_input_command("bad-choice")
         .description("Rejects a choice outside the option bounds.")
         .add_option(
             CommandOption::new(CommandOptionKind::Integer, "count", "A bounded count.")
@@ -900,28 +1116,27 @@ fn localized_numeric_choices_and_choice_bounds_are_validated() {
         .register(&app);
     assert!(out_of_bounds.is_err());
 
-    let localized_integer = CommandOption::new(
-        CommandOptionKind::Integer, "count", "A localized count."
-    )
-    .min_integer(1)
-    .max_integer(10)
-    .add_integer_choice_localized(
-        "One",
-        1,
-        HashMap::from([("fr".to_owned(), "Un".to_owned())]),
-    );
-    let localized_number = CommandOption::new(
-        CommandOptionKind::Number, "ratio", "A localized ratio."
-    )
-    .min_number(0.0)
-    .max_number(1.0)
-    .add_number_choice_localized(
-        "Half",
-        0.5,
-        HashMap::from([("fr".to_owned(), "Moitié".to_owned())]),
-    );
+    let localized_integer =
+        CommandOption::new(CommandOptionKind::Integer, "count", "A localized count.")
+            .min_integer(1)
+            .max_integer(10)
+            .add_integer_choice_localized(
+                "One",
+                1,
+                HashMap::from([("fr".to_owned(), "Un".to_owned())]),
+            );
+    let localized_number =
+        CommandOption::new(CommandOptionKind::Number, "ratio", "A localized ratio.")
+            .min_number(0.0)
+            .max_number(1.0)
+            .add_number_choice_localized(
+                "Half",
+                0.5,
+                HashMap::from([("fr".to_owned(), "Moitié".to_owned())]),
+            );
 
-    let registered = app.chat_input_command("valid-choices")
+    let registered = app
+        .chat_input_command("valid-choices")
         .description("Uses localized choices.")
         .add_option(localized_integer)
         .add_option(localized_number)
@@ -930,8 +1145,7 @@ fn localized_numeric_choices_and_choice_bounds_are_validated() {
     assert_eq!(registered.options().len(), 2);
 }
 
-static TEMP_DATABASE_ID: std::sync::atomic::AtomicU64 =
-    std::sync::atomic::AtomicU64::new(0);
+static TEMP_DATABASE_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 fn temporary_database_path(label: &str) -> std::path::PathBuf {
     let id = TEMP_DATABASE_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -947,18 +1161,21 @@ async fn audit_history_survives_rebuilding_the_separate_message_database() {
     let audit_path = temporary_database_path("audit");
 
     let messages = MessageDatabase::open(&message_path).unwrap();
-    messages.ingest_batch(vec![MessageInput {
-        discord_message_id: "900000000000000201".to_owned(),
-        guild_id: Some("900000000000000202".to_owned()),
-        channel_id: "900000000000000203".to_owned(),
-        timestamp: "2026-12-08T12:00:00Z".to_owned(),
-        author_id: "900000000000000204".to_owned(),
-        author_nickname_at_time_of_send: None,
-        author_username_at_time_of_send: "author".to_owned(),
-        reply_to_id: None,
-        bot: false,
-        content: "message content".to_owned(),
-    }]).await.unwrap();
+    messages
+        .ingest_batch(vec![MessageInput {
+            discord_message_id: "900000000000000201".to_owned(),
+            guild_id: Some("900000000000000202".to_owned()),
+            channel_id: "900000000000000203".to_owned(),
+            timestamp: "2026-12-08T12:00:00Z".to_owned(),
+            author_id: "900000000000000204".to_owned(),
+            author_nickname_at_time_of_send: None,
+            author_username_at_time_of_send: "author".to_owned(),
+            reply_to_id: None,
+            bot: false,
+            content: "message content".to_owned(),
+        }])
+        .await
+        .unwrap();
 
     let audit = SqliteAuditStore::open(&audit_path).await.unwrap();
     let record = AuditInvocation::new(
@@ -985,8 +1202,15 @@ async fn audit_history_survives_rebuilding_the_separate_message_database() {
     std::fs::remove_file(&message_path).unwrap();
 
     let reopened_audit = SqliteAuditStore::open(&audit_path).await.unwrap();
-    let stored = reopened_audit.find_invocation(&record.interaction_id).await.unwrap().unwrap();
-    assert_eq!(stored.target_message_id.as_deref(), Some("900000000000000201"));
+    let stored = reopened_audit
+        .find_invocation(&record.interaction_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        stored.target_message_id.as_deref(),
+        Some("900000000000000201")
+    );
     assert_eq!(stored.status, CommandExecutionStatus::Pending);
 
     drop(reopened_audit);
@@ -994,7 +1218,6 @@ async fn audit_history_survives_rebuilding_the_separate_message_database() {
     let _ = std::fs::remove_file(format!("{}-wal", audit_path.display()));
     let _ = std::fs::remove_file(format!("{}-shm", audit_path.display()));
 }
-
 
 #[tokio::test]
 async fn channel_option_enforces_the_registered_channel_type_restrictions() {
@@ -1006,13 +1229,9 @@ async fn channel_option_enforces_the_registered_channel_type_restrictions() {
     app.chat_input_command("channel-check")
         .description("Accepts only text channels.")
         .add_option(
-            CommandOption::new(
-                CommandOptionKind::Channel,
-                "destination",
-                "A text channel.",
-            )
-            .required(true)
-            .channel_types([ChannelType::Text]),
+            CommandOption::new(CommandOptionKind::Channel, "destination", "A text channel.")
+                .required(true)
+                .channel_types([ChannelType::Text]),
         )
         .on_execute_with_input(move |_ctx: Ctx<Arc<()>>, _input| {
             let calls = callback_calls.clone();
@@ -1025,8 +1244,12 @@ async fn channel_option_enforces_the_registered_channel_type_restrictions() {
         .unwrap();
 
     let allowed = command_interaction(
-        "900000000000000301", "800000000000000301", "channel-check",
-        1, Some("900"), None,
+        "900000000000000301",
+        "800000000000000301",
+        "channel-check",
+        1,
+        Some("900"),
+        None,
         serde_json::json!([{"name":"destination","type":7,"value":"301"}]),
         serde_json::json!({
             "channels": {
@@ -1037,8 +1260,12 @@ async fn channel_option_enforces_the_registered_channel_type_restrictions() {
     app.dispatch_interaction(allowed).await.unwrap();
 
     let disallowed = command_interaction(
-        "900000000000000302", "800000000000000302", "channel-check",
-        1, Some("900"), None,
+        "900000000000000302",
+        "800000000000000302",
+        "channel-check",
+        1,
+        Some("900"),
+        None,
         serde_json::json!([{"name":"destination","type":7,"value":"302"}]),
         serde_json::json!({
             "channels": {
@@ -1048,10 +1275,21 @@ async fn channel_option_enforces_the_registered_channel_type_restrictions() {
     );
     assert!(app.dispatch_interaction(disallowed).await.is_err());
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-    assert!(audit.find_invocation("900000000000000301").await.unwrap().is_some());
-    assert!(audit.find_invocation("900000000000000302").await.unwrap().is_none());
+    assert!(
+        audit
+            .find_invocation("900000000000000301")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        audit
+            .find_invocation("900000000000000302")
+            .await
+            .unwrap()
+            .is_none()
+    );
 }
-
 
 struct FailingFinishAuditStore {
     invocation: Mutex<Option<AuditInvocation>>,
@@ -1063,7 +1301,9 @@ impl CommandAuditStore for FailingFinishAuditStore {
         invocation: AuditInvocation,
     ) -> BoxFuture<'a, anyhow::Result<()>> {
         Box::pin(async move {
-            *self.invocation.lock()
+            *self
+                .invocation
+                .lock()
                 .map_err(|_| anyhow::anyhow!("test audit lock was poisoned"))? = Some(invocation);
             Ok(())
         })
@@ -1083,7 +1323,9 @@ impl CommandAuditStore for FailingFinishAuditStore {
         _interaction_id: &'a str,
     ) -> BoxFuture<'a, anyhow::Result<Option<AuditInvocation>>> {
         Box::pin(async move {
-            Ok(self.invocation.lock()
+            Ok(self
+                .invocation
+                .lock()
                 .map_err(|_| anyhow::anyhow!("test audit lock was poisoned"))?
                 .clone())
         })
@@ -1112,15 +1354,25 @@ async fn audit_finalization_failure_is_reported_without_erasing_pending_invocati
         .unwrap();
 
     let interaction = command_interaction(
-        "900000000000000401", "800000000000000401", "audit-finalize",
-        1, None, None, serde_json::json!([]), serde_json::json!({}),
+        "900000000000000401",
+        "800000000000000401",
+        "audit-finalize",
+        1,
+        None,
+        None,
+        serde_json::json!([]),
+        serde_json::json!({}),
     );
     let error = app.dispatch_interaction(interaction).await.unwrap_err();
 
     assert!(format!("{error:#}").contains("audit finalization failed"));
     assert!(format!("{error:#}").contains("simulated audit finalization outage"));
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 1);
-    let pending = audit.find_invocation("900000000000000401").await.unwrap().unwrap();
+    let pending = audit
+        .find_invocation("900000000000000401")
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(pending.status, CommandExecutionStatus::Pending);
     assert!(pending.completed_at.is_none());
 }

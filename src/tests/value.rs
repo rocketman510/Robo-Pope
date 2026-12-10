@@ -1,6 +1,8 @@
+use super::support::{TestData, app};
+use crate::page::{
+    ButtonStyle, IntoSlot, IntoValue, SeparatorSpacing, Slot, Value, dynamic, resolve,
+};
 use std::sync::Arc;
-use crate::page::{dynamic, resolve, IntoSlot, IntoValue, Slot, Value, ButtonStyle, SeparatorSpacing};
-use super::support::{app, TestData};
 
 #[test]
 fn static_values_convert_without_a_special_constructor() {
@@ -36,9 +38,13 @@ async fn dynamic_values_resolve_with_page_data_and_render_context() {
         },
     ).into_value();
 
-    let result = resolve(&value, app.render_context("value-test"), Arc::new(TestData::default()))
-        .await
-        .unwrap();
+    let result = resolve(
+        &value,
+        app.render_context("value-test"),
+        Arc::new(TestData::default()),
+    )
+    .await
+    .unwrap();
     assert_eq!(result, "sample:7");
 }
 
@@ -47,15 +53,17 @@ async fn dynamic_value_errors_are_returned_without_being_replaced() {
     // First-principles check: callers receive the original failure, not a
     // fabricated value or an error whose source has been discarded.
     let app = app();
-    let value: Value<String, TestData> = dynamic(
-        |_ctx, _data| async move {
-            Err(anyhow::anyhow!("dynamic lookup failed"))
-        },
-    ).into_value();
+    let value: Value<String, TestData> =
+        dynamic(|_ctx, _data| async move { Err(anyhow::anyhow!("dynamic lookup failed")) })
+            .into_value();
 
-    let error = resolve(&value, app.render_context("error-test"), Arc::new(TestData::default()))
-        .await
-        .unwrap_err();
+    let error = resolve(
+        &value,
+        app.render_context("error-test"),
+        Arc::new(TestData::default()),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(error.to_string(), "dynamic lookup failed");
 }
 
@@ -78,7 +86,6 @@ fn optional_slot_converts_static_and_dynamic_values() {
     assert!(matches!(static_slot, Slot::Value(Value::Static(_))));
     assert!(matches!(dynamic_slot, Slot::Value(Value::Dynamic(_))));
 }
-
 
 #[tokio::test]
 async fn direct_async_closure_is_accepted_without_dynamic_adapter() {
@@ -103,14 +110,27 @@ async fn fixed_section_slots_accept_direct_async_closures() {
     use std::sync::Arc;
     let app = app();
     let page = Page::<TestData>::new("direct-section-slot")
-        .add_section(Section::new().set_text(
-            |_ctx: crate::app::RenderCtx<std::sync::Arc<()>>, data: std::sync::Arc<TestData>| async move { Ok(format!("Dynamic {}", data.count)) },
-            None, None,
-        ).set_accessory(crate::page::Button::new(
-            "Open", "section-open", crate::page::ButtonStyle::Primary,
-            Some("🔍".into()), false,
-            |_ctx, _data: TestData| async move { Ok(()) },
-        ))).register(&app).unwrap();
+        .add_section(
+            Section::new()
+                .set_text(
+                    |_ctx: crate::app::RenderCtx<std::sync::Arc<()>>,
+                     data: std::sync::Arc<TestData>| async move {
+                        Ok(format!("Dynamic {}", data.count))
+                    },
+                    None,
+                    None,
+                )
+                .set_accessory(crate::page::Button::new(
+                    "Open",
+                    "section-open",
+                    crate::page::ButtonStyle::Primary,
+                    Some("🔍".into()),
+                    false,
+                    |_ctx, _data: TestData| async move { Ok(()) },
+                )),
+        )
+        .register(&app)
+        .unwrap();
     let rendered = page.render(&app, TestData::default()).await.unwrap();
     let json = serde_json::to_value(rendered.into_components()).unwrap();
     assert!(json.to_string().contains("Dynamic 7"));
@@ -123,14 +143,25 @@ async fn button_properties_accept_direct_async_closures() {
     use std::sync::Arc;
     let app = app();
     let page = Page::<TestData>::new("direct-button-properties")
-        .add_button_row((Button::new(
-            |_ctx: crate::app::RenderCtx<std::sync::Arc<()>>, data: std::sync::Arc<TestData>| async move { Ok(format!("Hello {}", data.label)) },
-            "dynamic-button",
-            |_ctx, _data| async move { Ok(ButtonStyle::Success) },
-            |_ctx, _data| async move { Ok(Some("✨".into())) },
-            |_ctx, _data| async move { Ok(true) },
-            |_ctx, _data: TestData| async move { Ok(()) },
-        ), None, None, None, None)).register(&app).unwrap();
+        .add_button_row((
+            Button::new(
+                |_ctx: crate::app::RenderCtx<std::sync::Arc<()>>,
+                 data: std::sync::Arc<TestData>| async move {
+                    Ok(format!("Hello {}", data.label))
+                },
+                "dynamic-button",
+                |_ctx, _data| async move { Ok(ButtonStyle::Success) },
+                |_ctx, _data| async move { Ok(Some("✨".into())) },
+                |_ctx, _data| async move { Ok(true) },
+                |_ctx, _data: TestData| async move { Ok(()) },
+            ),
+            None,
+            None,
+            None,
+            None,
+        ))
+        .register(&app)
+        .unwrap();
     let rendered = page.render(&app, TestData::default()).await.unwrap();
     let json = serde_json::to_value(rendered.into_components()).unwrap();
     let output = json.to_string();

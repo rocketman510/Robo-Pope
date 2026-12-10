@@ -1,8 +1,8 @@
 //! The /test demo command and the Page and Modal it presents.
 
 use std::sync::{
-    atomic::{AtomicU64, Ordering},
     Arc,
+    atomic::{AtomicU64, Ordering},
 };
 
 use serde::{Deserialize, Serialize};
@@ -11,9 +11,8 @@ use serenity::all::{GuildId, Interaction};
 use robo_pope::{
     app::{App, CommandScope, Ctx, RenderCtx},
     page::{
-        Button, ButtonStyle, Container, Element, LinkButton, MediaGallery, Modal,
-        Page, Section, SelectOption, Separator, StringSelect, TextInputStyle,
-        Thumbnail,
+        Button, ButtonStyle, Container, Element, LinkButton, MediaGallery, Modal, Page, Section,
+        SelectOption, Separator, StringSelect, TextInputStyle, Thumbnail,
     },
 };
 
@@ -157,16 +156,15 @@ pub(crate) fn register_demo_modal(app: &App<DemoDatabase>) -> anyhow::Result<()>
     let modal = Modal::<DemoData, DemoDatabase>::new("framework-demo-modal")
         .set_title("Framework Demo Form")
         .add_text_input("message", "Your message", TextInputStyle::Short)
-        .on_submit_typed(|ctx: Ctx<DemoDatabase>, _data: DemoData, form: DemoForm| async move {
-            ctx.app
-                .db
-                .modal_submissions
-                .fetch_add(1, Ordering::Relaxed);
+        .on_submit_typed(
+            |ctx: Ctx<DemoDatabase>, _data: DemoData, form: DemoForm| async move {
+                ctx.app.db.modal_submissions.fetch_add(1, Ordering::Relaxed);
 
-            ctx.reply(format!("Modal submitted: {}", form.message))
-                .await?;
-            Ok(())
-        });
+                ctx.reply(format!("Modal submitted: {}", form.message))
+                    .await?;
+                Ok(())
+            },
+        );
 
     modal.register(app)?;
     println!("Registered demo Modal: framework-demo-modal");
@@ -174,7 +172,10 @@ pub(crate) fn register_demo_modal(app: &App<DemoDatabase>) -> anyhow::Result<()>
     Ok(())
 }
 
-pub(crate) fn register_demo_command(app: &App<DemoDatabase>, guild_id: GuildId) -> anyhow::Result<()> {
+pub(crate) fn register_demo_command(
+    app: &App<DemoDatabase>,
+    guild_id: GuildId,
+) -> anyhow::Result<()> {
     app.chat_input_command("test")
         .description("Displays the Robo-Pope framework showcase.")
         .scope(CommandScope::Guild(guild_id))

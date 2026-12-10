@@ -3,6 +3,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
+use super::support::{TestData, app};
 use crate::{
     app::store::{CustomId, derive_custom_id},
     page::{
@@ -10,23 +11,21 @@ use crate::{
         SelectOption, Separator, StringSelect, TextInputStyle,
     },
 };
-use super::support::{app, TestData};
 
-fn find_component_type(
-    value: &serde_json::Value,
-    expected: u64,
-) -> Option<&serde_json::Value> {
+fn find_component_type(value: &serde_json::Value, expected: u64) -> Option<&serde_json::Value> {
     match value {
         serde_json::Value::Object(object) => {
             if object.get("type").and_then(serde_json::Value::as_u64) == Some(expected) {
                 Some(value)
             } else {
-                object.values().find_map(|child| find_component_type(child, expected))
+                object
+                    .values()
+                    .find_map(|child| find_component_type(child, expected))
             }
         }
-        serde_json::Value::Array(items) => {
-            items.iter().find_map(|child| find_component_type(child, expected))
-        }
+        serde_json::Value::Array(items) => items
+            .iter()
+            .find_map(|child| find_component_type(child, expected)),
         _ => None,
     }
 }
@@ -78,7 +77,9 @@ async fn page_render_renders_container_children_in_order() {
     assert_eq!(serialized["components"][2]["content"], "Container footer");
 }
 
-fn separator_type() -> u64 { 14 }
+fn separator_type() -> u64 {
+    14
+}
 
 #[tokio::test]
 async fn file_component_renders_the_complete_attachment_uri() {
@@ -91,7 +92,9 @@ async fn file_component_renders_the_complete_attachment_uri() {
         .unwrap();
 
     let rendered = page.render(&app, TestData::default()).await.unwrap();
-    let json = serde_json::to_value(rendered.into_components()).unwrap().to_string();
+    let json = serde_json::to_value(rendered.into_components())
+        .unwrap()
+        .to_string();
     assert!(json.contains("attachment://report.pdf"));
 }
 
@@ -118,7 +121,8 @@ async fn page_render_resolves_dynamic_values_with_page_data_and_app_context() {
 
     let page = Page::<TestData>::new("render-dynamic")
         .add_text(
-            move |ctx: crate::app::RenderCtx<std::sync::Arc<()>>, data: std::sync::Arc<TestData>| {
+            move |ctx: crate::app::RenderCtx<std::sync::Arc<()>>,
+                  data: std::sync::Arc<TestData>| {
                 let observed = observed.clone();
                 async move {
                     assert_eq!(ctx.definition_id.as_ref(), "render-dynamic");
@@ -140,15 +144,14 @@ async fn page_render_resolves_dynamic_values_with_page_data_and_app_context() {
 async fn page_render_preserves_dynamic_callback_errors_and_adds_page_context() {
     let app = app();
     let page = Page::<TestData>::new("render-error")
-        .add_text(
-            |_ctx, _data| async move {
-                Err(anyhow::anyhow!("the dynamic source failed"))
-            },
-        )
+        .add_text(|_ctx, _data| async move { Err(anyhow::anyhow!("the dynamic source failed")) })
         .register(&app)
         .unwrap();
 
-    let error = page.render(&app, TestData::default()).await.err()
+    let error = page
+        .render(&app, TestData::default())
+        .await
+        .err()
         .expect("this render is expected to fail");
     let chain = format!("{error:#}");
 
@@ -161,12 +164,7 @@ async fn page_render_persists_button_execution_identity_and_page_data() {
     let app = app();
     let data = TestData::default();
     let serialized_data = serde_json::to_vec(&data).unwrap();
-    let expected_id = derive_custom_id(
-        "render-persist",
-        "open-profile",
-        &serialized_data,
-    )
-    .unwrap();
+    let expected_id = derive_custom_id("render-persist", "open-profile", &serialized_data).unwrap();
 
     let page = Page::<TestData>::new("render-persist")
         .add_button_row((
@@ -187,10 +185,19 @@ async fn page_render_persists_button_execution_identity_and_page_data() {
         .unwrap();
 
     let rendered = page.render(&app, data).await.unwrap();
-    assert!(expected_id.0.len() <= 100, "generated custom_id must fit Discord's limit");
-    let payload = serde_json::to_value(rendered.into_components()).unwrap().to_string();
-    assert!(payload.contains(&expected_id.0), "rendered Button must contain its stored custom_id");
-    let record = app.store()
+    assert!(
+        expected_id.0.len() <= 100,
+        "generated custom_id must fit Discord's limit"
+    );
+    let payload = serde_json::to_value(rendered.into_components())
+        .unwrap()
+        .to_string();
+    assert!(
+        payload.contains(&expected_id.0),
+        "rendered Button must contain its stored custom_id"
+    );
+    let record = app
+        .store()
         .resolve(&expected_id)
         .await
         .unwrap()
@@ -248,7 +255,11 @@ async fn every_rendered_interactive_component_has_a_custom_id_within_discord_lim
     let mut custom_ids = Vec::new();
     collect_custom_ids(&components, &mut custom_ids);
 
-    assert_eq!(custom_ids.len(), 3, "each interactive component must have one routing ID");
+    assert_eq!(
+        custom_ids.len(),
+        3,
+        "each interactive component must have one routing ID"
+    );
     for custom_id in custom_ids {
         assert!(
             custom_id.chars().count() <= 100,
@@ -300,7 +311,9 @@ async fn link_buttons_render_without_routing_records() {
                 }
                 map.values().find_map(|child| find_label(child, label))
             }
-            serde_json::Value::Array(items) => items.iter().find_map(|child| find_label(child, label)),
+            serde_json::Value::Array(items) => {
+                items.iter().find_map(|child| find_label(child, label))
+            }
             _ => None,
         }
     }
@@ -327,7 +340,10 @@ async fn link_buttons_render_without_routing_records() {
     let link = find_label(&json, "Documentation").expect("Link Button must be rendered");
     assert_eq!(link["url"], "https://example.test/docs");
     assert_eq!(link["disabled"], true);
-    assert!(link.get("custom_id").is_none(), "Link Button must not have a custom_id");
+    assert!(
+        link.get("custom_id").is_none(),
+        "Link Button must not have a custom_id"
+    );
 
     let callback = find_label(&json, "Refresh").expect("callback Button must be rendered");
     assert_eq!(callback["custom_id"], callback_id.0);
@@ -336,7 +352,11 @@ async fn link_buttons_render_without_routing_records() {
     collect_custom_ids(&json, &mut ids);
     assert_eq!(ids, vec![callback_id.0.clone()]);
 
-    let record = app.store().resolve(&callback_id).await.unwrap()
+    let record = app
+        .store()
+        .resolve(&callback_id)
+        .await
+        .unwrap()
         .expect("callback Button must have a routing record");
     assert_eq!(record.execution_id, "refresh");
 }
@@ -367,7 +387,9 @@ async fn page_render_expands_frame_at_its_declared_position_once() {
     let rendered = page.render(&app, TestData::default()).await.unwrap();
     assert_eq!(calls.load(Ordering::SeqCst), 1);
 
-    let json = serde_json::to_value(rendered.into_components()).unwrap().to_string();
+    let json = serde_json::to_value(rendered.into_components())
+        .unwrap()
+        .to_string();
     let header = json.find("Static header").unwrap();
     let first = json.find("sample-first").unwrap();
     let second = json.find("sample-second").unwrap();
@@ -396,7 +418,8 @@ async fn modal_render_persists_modal_data_and_returns_a_modal_response() {
         rendered.custom_id.chars().count() <= 100,
         "rendered Modal custom_id must fit Discord's limit"
     );
-    let record = app.store()
+    let record = app
+        .store()
         .resolve(&CustomId(rendered.custom_id.clone()))
         .await
         .unwrap()
@@ -410,30 +433,27 @@ async fn modal_render_persists_modal_data_and_returns_a_modal_response() {
 #[test]
 fn page_registration_rejects_duplicate_execution_ids() {
     let app = app();
-    let page = Page::<TestData>::new("duplicate-executions")
-        .add_button_row((
-            Button::new(
-                "First",
-                "duplicate",
-                ButtonStyle::Primary,
-                None,
-                false,
-                |_ctx, _data: TestData| async move { Ok(()) },
-            ),
-            Button::new(
-                "Second",
-                "duplicate",
-                ButtonStyle::Secondary,
-                Some("⚠️".into()),
-                false,
-                |_ctx, _data: TestData| async move { Ok(()) },
-            ),
+    let page = Page::<TestData>::new("duplicate-executions").add_button_row((
+        Button::new(
+            "First",
+            "duplicate",
+            ButtonStyle::Primary,
             None,
-            None,
-            None,
-        ));
+            false,
+            |_ctx, _data: TestData| async move { Ok(()) },
+        ),
+        Button::new(
+            "Second",
+            "duplicate",
+            ButtonStyle::Secondary,
+            Some("⚠️".into()),
+            false,
+            |_ctx, _data: TestData| async move { Ok(()) },
+        ),
+        None,
+        None,
+        None,
+    ));
 
     assert!(page.register(&app).is_err());
 }
-
-

@@ -11,17 +11,11 @@
 //! messages on both sides of the 100-message pagination boundary, indexes the
 //! channel twice, verifies the stored records, and deletes the channel.
 
-use std::{
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, ensure};
 use robo_pope::app::message_indexer::{MessageDatabase, MessageIndexer, MessageInteractionInput};
-use serenity::{
-    all::{
-        ChannelType, CreateChannel, CreateMessage, GuildId, Http, Timestamp, Token,
-    },
-};
+use serenity::all::{ChannelType, CreateChannel, CreateMessage, GuildId, Http, Timestamp, Token};
 
 const GUILD_ID_ENV: &str = "ROBO_POPE_TEST_GUILD_ID";
 const MESSAGE_COUNT: usize = 101;
@@ -29,7 +23,8 @@ const FIXTURE_PREFIX: &str = "robo-pope-live-indexer-fixture";
 
 #[tokio::test]
 #[ignore = "requires a Discord bot token and a test guild; creates and deletes a channel"]
-async fn live_message_indexer_paginates_recalls_messages_and_indexes_reactions() -> anyhow::Result<()> {
+async fn live_message_indexer_paginates_recalls_messages_and_indexes_reactions()
+-> anyhow::Result<()> {
     dotenv::dotenv().ok();
 
     let token = Token::from_env("DISCORD_TOKEN")
@@ -42,7 +37,9 @@ async fn live_message_indexer_paginates_recalls_messages_and_indexes_reactions()
     );
 
     let http = Http::new(token);
-    let bot_user = http.get_current_user().await
+    let bot_user = http
+        .get_current_user()
+        .await
         .context("Could not authenticate the bot token")?;
 
     let unique = SystemTime::now()
@@ -312,7 +309,10 @@ async fn live_message_indexer_paginates_recalls_messages_and_indexes_reactions()
     .await;
 
     let cleanup_result = channel
-        .delete(&http, Some("Robo-Pope live indexer integration test cleanup"))
+        .delete(
+            &http,
+            Some("Robo-Pope live indexer integration test cleanup"),
+        )
         .await
         .map(|_| ())
         .context("Failed to delete the temporary integration-test channel");

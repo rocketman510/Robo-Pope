@@ -1,12 +1,15 @@
 //! Temporary contexts supplied to dynamic values and interactive executions.
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use crate::app::{App, BoxFuture};
+use crate::page::{ModalRender, RenderedMessage, Selection};
 use serenity::all::{Http, Interaction};
 use serenity::builder::{
     CreateAttachment, CreateInteractionResponse, CreateInteractionResponseFollowup,
     CreateInteractionResponseMessage, CreateModal, EditAttachments, EditInteractionResponse,
 };
-use crate::app::{App, BoxFuture};
-use crate::page::{ModalRender, RenderedMessage, Selection};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 
 /// Render-time context for resolving dynamic Page properties and Frame contents.
 pub struct RenderCtx<D = Arc<()>> {
@@ -16,10 +19,17 @@ pub struct RenderCtx<D = Arc<()>> {
     pub definition_id: Arc<str>,
 }
 impl<D: Clone> Clone for RenderCtx<D> {
-    fn clone(&self) -> Self { Self { app: self.app.clone(), definition_id: self.definition_id.clone() } }
+    fn clone(&self) -> Self {
+        Self {
+            app: self.app.clone(),
+            definition_id: self.definition_id.clone(),
+        }
+    }
 }
 impl<D> RenderCtx<D> {
-    pub(crate) fn new(app: App<D>, definition_id: Arc<str>) -> Self { Self { app, definition_id } }
+    pub(crate) fn new(app: App<D>, definition_id: Arc<str>) -> Self {
+        Self { app, definition_id }
+    }
 }
 
 /// Interaction-specific view of the App with correctly scoped Discord response operations.
@@ -41,7 +51,13 @@ impl<D: Clone + Send + Sync + 'static> Ctx<D> {
         selection: Option<Selection>,
     ) -> Self {
         let http = app.http.clone();
-        Self { app, interaction, http, selection, acknowledged: Arc::new(AtomicBool::new(false)) }
+        Self {
+            app,
+            interaction,
+            http,
+            selection,
+            acknowledged: Arc::new(AtomicBool::new(false)),
+        }
     }
 
     fn credentials(&self) -> anyhow::Result<(serenity::all::InteractionId, String)> {
@@ -55,15 +71,23 @@ impl<D: Clone + Send + Sync + 'static> Ctx<D> {
     }
 
     fn acknowledge_once(&self) -> anyhow::Result<()> {
-        self.acknowledged.compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        self.acknowledged
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
             .map(|_| ())
-            .map_err(|_| anyhow::anyhow!("This interaction has already received an initial response"))
+            .map_err(|_| {
+                anyhow::anyhow!("This interaction has already received an initial response")
+            })
     }
 
-    fn outgoing_attachments(message: Vec<crate::page::OutgoingAttachment>) -> Vec<CreateAttachment<'static>> {
-        message.into_iter().map(|attachment| {
-            CreateAttachment::bytes((*attachment.bytes).clone(), attachment.filename)
-        }).collect()
+    fn outgoing_attachments(
+        message: Vec<crate::page::OutgoingAttachment>,
+    ) -> Vec<CreateAttachment<'static>> {
+        message
+            .into_iter()
+            .map(|attachment| {
+                CreateAttachment::bytes((*attachment.bytes).clone(), attachment.filename)
+            })
+            .collect()
     }
 
     /// Returns the interacting user when the interaction type has one.
@@ -77,14 +101,17 @@ impl<D: Clone + Send + Sync + 'static> Ctx<D> {
     }
 
     /// Returns the guild containing the interaction, or no value in a DM.
-    pub fn guild_id(&self) -> Option<serenity::all::GuildId> { self.interaction.guild_id() }
+    pub fn guild_id(&self) -> Option<serenity::all::GuildId> {
+        self.interaction.guild_id()
+    }
 
     /// Returns the channel containing the interaction when available.
     pub fn channel_id(&self) -> Option<serenity::all::ChannelId> {
         use serenity::all::ChannelId;
         match self.interaction.as_ref() {
-            Interaction::Command(value) | Interaction::Autocomplete(value) =>
-                Some(ChannelId::new(value.channel_id.get())),
+            Interaction::Command(value) | Interaction::Autocomplete(value) => {
+                Some(ChannelId::new(value.channel_id.get()))
+            }
             Interaction::Component(value) => Some(ChannelId::new(value.channel_id.get())),
             Interaction::Modal(value) => Some(ChannelId::new(value.channel_id.get())),
             _ => None,
@@ -98,7 +125,7 @@ impl<D: Clone + Send + Sync + 'static> Ctx<D> {
             self.acknowledge_once()?;
             let (id, token) = self.credentials()?;
             let response = CreateInteractionResponse::Message(
-                CreateInteractionResponseMessage::new().content(content)
+                CreateInteractionResponseMessage::new().content(content),
             );
             response.execute(&self.http, id, &token).await?;
             Ok(())
@@ -111,7 +138,8 @@ impl<D: Clone + Send + Sync + 'static> Ctx<D> {
             self.acknowledge_once()?;
             let (id, token) = self.credentials()?;
             CreateInteractionResponse::Defer(CreateInteractionResponseMessage::new())
-                .execute(&self.http, id, &token).await?;
+                .execute(&self.http, id, &token)
+                .await?;
             Ok(())
         })
     }
@@ -119,8 +147,10 @@ impl<D: Clone + Send + Sync + 'static> Ctx<D> {
     /// Updates the message containing the component that triggered this interaction.
     pub fn edit_message(&self, message: RenderedMessage) -> BoxFuture<'_, anyhow::Result<()>> {
         Box::pin(async move {
-            anyhow::ensure!(matches!(self.interaction.as_ref(), Interaction::Component(_)),
-                "edit_message requires a Component interaction");
+            anyhow::ensure!(
+                matches!(self.interaction.as_ref(), Interaction::Component(_)),
+                "edit_message requires a Component interaction"
+            );
             let (id, token) = self.credentials()?;
             self.acknowledge_once()?;
             let (components, attachments) = message.into_parts();
@@ -128,18 +158,24 @@ impl<D: Clone + Send + Sync + 'static> Ctx<D> {
                 .components(components)
                 .flags(serenity::all::MessageFlags::IS_COMPONENTS_V2);
             payload = payload.add_files(Self::outgoing_attachments(attachments));
-            CreateInteractionResponse::UpdateMessage(payload).execute(&self.http, id, &token).await?;
+            CreateInteractionResponse::UpdateMessage(payload)
+                .execute(&self.http, id, &token)
+                .await?;
             Ok(())
         })
     }
 
     /// Edits the original response associated with this interaction.
-    pub fn edit_original_response(&self, message: RenderedMessage) -> BoxFuture<'_, anyhow::Result<()>> {
+    pub fn edit_original_response(
+        &self,
+        message: RenderedMessage,
+    ) -> BoxFuture<'_, anyhow::Result<()>> {
         Box::pin(async move {
             let (_, token) = self.credentials()?;
             let (components, attachments) = message.into_parts();
             let edit_attachments = Self::outgoing_attachments(attachments)
-                .into_iter().fold(EditAttachments::new(), |acc, file| acc.add(file));
+                .into_iter()
+                .fold(EditAttachments::new(), |acc, file| acc.add(file));
             let payload = EditInteractionResponse::new()
                 .components(components)
                 .flags(serenity::all::MessageFlags::IS_COMPONENTS_V2)
@@ -167,7 +203,9 @@ impl<D: Clone + Send + Sync + 'static> Ctx<D> {
     pub fn delete_response(&self) -> BoxFuture<'_, anyhow::Result<()>> {
         Box::pin(async move {
             let (_, token) = self.credentials()?;
-            self.http.delete_original_interaction_response(&token).await?;
+            self.http
+                .delete_original_interaction_response(&token)
+                .await?;
             Ok(())
         })
     }
@@ -178,7 +216,7 @@ impl<D: Clone + Send + Sync + 'static> Ctx<D> {
             self.acknowledge_once()?;
             let (id, token) = self.credentials()?;
             let payload = CreateInteractionResponse::Modal(
-                CreateModal::new(modal.custom_id, modal.title).components(modal.components)
+                CreateModal::new(modal.custom_id, modal.title).components(modal.components),
             );
             payload.execute(&self.http, id, &token).await?;
             Ok(())
@@ -186,5 +224,7 @@ impl<D: Clone + Send + Sync + 'static> Ctx<D> {
     }
 
     /// Borrows the typed selection payload, if this interaction carried one.
-    pub fn selected(&self) -> Option<&Selection> { self.selection.as_ref() }
+    pub fn selected(&self) -> Option<&Selection> {
+        self.selection.as_ref()
+    }
 }

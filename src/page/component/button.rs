@@ -1,8 +1,8 @@
 //! Interactive Button with display properties and an explicit execution.
-use std::future::Future;
 use crate::app::{Ctx, Result};
 use crate::page::execution::Execution;
 use crate::page::value::{IntoValue, Value};
+use std::future::Future;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Discord Button style. Link buttons use their own type and do not have executions.
@@ -14,7 +14,9 @@ pub enum ButtonStyle {
 }
 
 impl<T, D> IntoValue<ButtonStyle, T, D> for ButtonStyle {
-    fn into_value(self) -> Value<ButtonStyle, T, D> { Value::Static(self) }
+    fn into_value(self) -> Value<ButtonStyle, T, D> {
+        Value::Static(self)
+    }
 }
 
 /// Interactive Button. Its display properties may be static or dynamic, while

@@ -1,7 +1,7 @@
 //! Persistent routing records keyed by deterministic Discord custom IDs.
-use serde::{Deserialize, Serialize};
-use rusqlite::OptionalExtension as _;
 use crate::app::BoxFuture;
+use rusqlite::OptionalExtension as _;
+use serde::{Deserialize, Serialize};
 
 /// Complete persistent identity for one interactive execution.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,12 +48,13 @@ pub trait Store: Send + Sync {
     /// Looks up a routing record by its exact Discord custom ID.
     ///
     /// Returns Ok(None) when no record exists for the supplied ID.
-    fn resolve<'a>(&'a self, custom_id: &'a CustomId)
-        -> BoxFuture<'a, anyhow::Result<Option<RoutingRecord>>>;
+    fn resolve<'a>(
+        &'a self,
+        custom_id: &'a CustomId,
+    ) -> BoxFuture<'a, anyhow::Result<Option<RoutingRecord>>>;
 
     /// Removes the record for a custom ID. Removing an absent ID is successful.
-    fn remove<'a>(&'a self, custom_id: &'a CustomId)
-        -> BoxFuture<'a, anyhow::Result<()>>;
+    fn remove<'a>(&'a self, custom_id: &'a CustomId) -> BoxFuture<'a, anyhow::Result<()>>;
 }
 
 /// Derives a deterministic custom ID from the definition ID, execution ID,
@@ -77,8 +78,10 @@ pub fn derive_custom_id(
     }
     fn field(first: &mut u64, second: &mut u64, bytes: &[u8]) {
         let length = (bytes.len() as u64).to_le_bytes();
-        feed(first, &length); feed(second, &length);
-        feed(first, bytes); feed(second, bytes);
+        feed(first, &length);
+        feed(second, &length);
+        feed(first, bytes);
+        feed(second, bytes);
     }
     field(&mut first, &mut second, definition_id.as_bytes());
     field(&mut first, &mut second, execution_id.as_bytes());
@@ -99,7 +102,10 @@ fn insert_memory(
     match records.get(&key) {
         Some(existing) if existing == &record => Ok(()),
         Some(_) => anyhow::bail!("Hash collision for routing record '{}'", key.0),
-        None => { records.insert(key, record); Ok(()) }
+        None => {
+            records.insert(key, record);
+            Ok(())
+        }
     }
 }
 
@@ -109,27 +115,38 @@ pub struct MemoryStore {
     records: std::sync::RwLock<std::collections::HashMap<CustomId, RoutingRecord>>,
 }
 impl Store for MemoryStore {
-    fn durability(&self) -> StoreDurability { StoreDurability::ProcessLocal }
+    fn durability(&self) -> StoreDurability {
+        StoreDurability::ProcessLocal
+    }
     fn insert<'a>(&'a self, record: RoutingRecord) -> BoxFuture<'a, anyhow::Result<()>> {
         Box::pin(async move {
-            let mut records = self.records.write()
+            let mut records = self
+                .records
+                .write()
                 .map_err(|_| anyhow::anyhow!("Memory Store lock was poisoned"))?;
             insert_memory(&mut records, record)
         })
     }
-    fn resolve<'a>(&'a self, custom_id: &'a CustomId)
-        -> BoxFuture<'a, anyhow::Result<Option<RoutingRecord>>> {
+    fn resolve<'a>(
+        &'a self,
+        custom_id: &'a CustomId,
+    ) -> BoxFuture<'a, anyhow::Result<Option<RoutingRecord>>> {
         Box::pin(async move {
-            let records = self.records.read()
+            let records = self
+                .records
+                .read()
                 .map_err(|_| anyhow::anyhow!("Memory Store lock was poisoned"))?;
             Ok(records.get(custom_id).cloned())
         })
     }
     fn remove<'a>(&'a self, custom_id: &'a CustomId) -> BoxFuture<'a, anyhow::Result<()>> {
         Box::pin(async move {
-            let mut records = self.records.write()
+            let mut records = self
+                .records
+                .write()
                 .map_err(|_| anyhow::anyhow!("Memory Store lock was poisoned"))?;
-            records.remove(custom_id); Ok(())
+            records.remove(custom_id);
+            Ok(())
         })
     }
 }
@@ -151,26 +168,35 @@ impl SqliteStore {
              CREATE TABLE IF NOT EXISTS routing_records (
                  hash TEXT PRIMARY KEY NOT NULL,
                  record_json TEXT NOT NULL
-             );"
+             );",
         )?;
-        Ok(Self { connection: std::sync::Arc::new(std::sync::Mutex::new(connection)) })
+        Ok(Self {
+            connection: std::sync::Arc::new(std::sync::Mutex::new(connection)),
+        })
     }
     fn put(&self, record: RoutingRecord) -> BoxFuture<'_, anyhow::Result<()>> {
         let connection = self.connection.clone();
         Box::pin(async move {
             tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
                 let json = serde_json::to_string(&record)?;
-                let connection = connection.lock()
+                let connection = connection
+                    .lock()
                     .map_err(|_| anyhow::anyhow!("SQLite Store lock was poisoned"))?;
-                let existing: Option<String> = connection.query_row(
-                    "SELECT record_json FROM routing_records WHERE hash = ?1",
-                    [&record.hash], |row| row.get(0),
-                ).optional()?;
+                let existing: Option<String> = connection
+                    .query_row(
+                        "SELECT record_json FROM routing_records WHERE hash = ?1",
+                        [&record.hash],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
                 match existing {
                     Some(existing) => {
                         let existing: RoutingRecord = serde_json::from_str(&existing)?;
-                        anyhow::ensure!(existing == record,
-                            "Hash collision for routing record '{}'", record.hash);
+                        anyhow::ensure!(
+                            existing == record,
+                            "Hash collision for routing record '{}'",
+                            record.hash
+                        );
                         Ok(())
                     }
                     None => {
@@ -181,43 +207,60 @@ impl SqliteStore {
                         Ok(())
                     }
                 }
-            }).await?
+            })
+            .await?
         })
     }
-    fn get_record(&self, custom_id: &CustomId)
-        -> BoxFuture<'_, anyhow::Result<Option<RoutingRecord>>> {
+    fn get_record(
+        &self,
+        custom_id: &CustomId,
+    ) -> BoxFuture<'_, anyhow::Result<Option<RoutingRecord>>> {
         let connection = self.connection.clone();
         let hash = custom_id.0.clone();
         Box::pin(async move {
             tokio::task::spawn_blocking(move || -> anyhow::Result<Option<RoutingRecord>> {
-                let connection = connection.lock()
+                let connection = connection
+                    .lock()
                     .map_err(|_| anyhow::anyhow!("SQLite Store lock was poisoned"))?;
-                let json: Option<String> = connection.query_row(
-                    "SELECT record_json FROM routing_records WHERE hash = ?1",
-                    [&hash], |row| row.get(0),
-                ).optional()?;
-                json.map(|value| serde_json::from_str(&value).map_err(anyhow::Error::from)).transpose()
-            }).await?
+                let json: Option<String> = connection
+                    .query_row(
+                        "SELECT record_json FROM routing_records WHERE hash = ?1",
+                        [&hash],
+                        |row| row.get(0),
+                    )
+                    .optional()?;
+                json.map(|value| serde_json::from_str(&value).map_err(anyhow::Error::from))
+                    .transpose()
+            })
+            .await?
         })
     }
 }
 impl Store for SqliteStore {
-    fn durability(&self) -> StoreDurability { StoreDurability::Durable }
+    fn durability(&self) -> StoreDurability {
+        StoreDurability::Durable
+    }
     fn insert<'a>(&'a self, record: RoutingRecord) -> BoxFuture<'a, anyhow::Result<()>> {
         self.put(record)
     }
-    fn resolve<'a>(&'a self, custom_id: &'a CustomId)
-        -> BoxFuture<'a, anyhow::Result<Option<RoutingRecord>>> { self.get_record(custom_id) }
+    fn resolve<'a>(
+        &'a self,
+        custom_id: &'a CustomId,
+    ) -> BoxFuture<'a, anyhow::Result<Option<RoutingRecord>>> {
+        self.get_record(custom_id)
+    }
     fn remove<'a>(&'a self, custom_id: &'a CustomId) -> BoxFuture<'a, anyhow::Result<()>> {
         let connection = self.connection.clone();
         let hash = custom_id.0.clone();
         Box::pin(async move {
             tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
-                let connection = connection.lock()
+                let connection = connection
+                    .lock()
                     .map_err(|_| anyhow::anyhow!("SQLite Store lock was poisoned"))?;
                 connection.execute("DELETE FROM routing_records WHERE hash = ?1", [&hash])?;
                 Ok(())
-            }).await?
+            })
+            .await?
         })
     }
 }
@@ -239,10 +282,13 @@ impl FileStore {
         let mut records = std::collections::HashMap::new();
         match std::fs::File::open(&path) {
             Ok(mut file) => {
-                let mut bytes = Vec::new(); file.read_to_end(&mut bytes)?;
+                let mut bytes = Vec::new();
+                file.read_to_end(&mut bytes)?;
                 if !bytes.is_empty() {
                     let stored: Vec<RoutingRecord> = serde_json::from_slice(&bytes)?;
-                    for record in stored { insert_memory(&mut records, record)?; }
+                    for record in stored {
+                        insert_memory(&mut records, record)?;
+                    }
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -253,30 +299,48 @@ impl FileStore {
             records: std::sync::Arc::new(std::sync::RwLock::new(records)),
         })
     }
-    fn persist(&self, records: &std::collections::HashMap<CustomId, RoutingRecord>) -> anyhow::Result<()> {
+    fn persist(
+        &self,
+        records: &std::collections::HashMap<CustomId, RoutingRecord>,
+    ) -> anyhow::Result<()> {
         use std::io::Write as _;
         let snapshot: Vec<RoutingRecord> = records.values().cloned().collect();
         let bytes = serde_json::to_vec(&snapshot)?;
-        let parent = self.path.parent().filter(|p| !p.as_os_str().is_empty())
+        let parent = self
+            .path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or_else(|| std::path::Path::new("."));
         std::fs::create_dir_all(parent)?;
-        let temporary = self.path.with_extension(format!("tmp-{}", std::process::id()));
+        let temporary = self
+            .path
+            .with_extension(format!("tmp-{}", std::process::id()));
         {
             let mut file = std::fs::OpenOptions::new()
-                .create(true).truncate(true).write(true).open(&temporary)?;
-            file.write_all(&bytes)?; file.sync_all()?;
+                .create(true)
+                .truncate(true)
+                .write(true)
+                .open(&temporary)?;
+            file.write_all(&bytes)?;
+            file.sync_all()?;
         }
         std::fs::rename(&temporary, self.path.as_path())?;
-        if let Ok(directory) = std::fs::File::open(parent) { directory.sync_all()?; }
+        if let Ok(directory) = std::fs::File::open(parent) {
+            directory.sync_all()?;
+        }
         Ok(())
     }
 }
 impl Store for FileStore {
-    fn durability(&self) -> StoreDurability { StoreDurability::Durable }
+    fn durability(&self) -> StoreDurability {
+        StoreDurability::Durable
+    }
     fn insert<'a>(&'a self, record: RoutingRecord) -> BoxFuture<'a, anyhow::Result<()>> {
         Box::pin(async move {
             let key = CustomId(record.hash.clone());
-            let mut records = self.records.write()
+            let mut records = self
+                .records
+                .write()
                 .map_err(|_| anyhow::anyhow!("File Store lock was poisoned"))?;
             let existed = records.contains_key(&key);
             insert_memory(&mut records, record)?;
@@ -289,21 +353,29 @@ impl Store for FileStore {
             Ok(())
         })
     }
-    fn resolve<'a>(&'a self, custom_id: &'a CustomId)
-        -> BoxFuture<'a, anyhow::Result<Option<RoutingRecord>>> {
+    fn resolve<'a>(
+        &'a self,
+        custom_id: &'a CustomId,
+    ) -> BoxFuture<'a, anyhow::Result<Option<RoutingRecord>>> {
         Box::pin(async move {
-            let records = self.records.read()
+            let records = self
+                .records
+                .read()
                 .map_err(|_| anyhow::anyhow!("File Store lock was poisoned"))?;
             Ok(records.get(custom_id).cloned())
         })
     }
     fn remove<'a>(&'a self, custom_id: &'a CustomId) -> BoxFuture<'a, anyhow::Result<()>> {
         Box::pin(async move {
-            let mut records = self.records.write()
+            let mut records = self
+                .records
+                .write()
                 .map_err(|_| anyhow::anyhow!("File Store lock was poisoned"))?;
             let previous = records.remove(custom_id);
             if let Err(error) = self.persist(&records) {
-                if let Some(record) = previous { records.insert(custom_id.clone(), record); }
+                if let Some(record) = previous {
+                    records.insert(custom_id.clone(), record);
+                }
                 return Err(error);
             }
             Ok(())

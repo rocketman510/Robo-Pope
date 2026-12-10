@@ -1,13 +1,16 @@
-use std::sync::{atomic::AtomicU64, Arc};
+use std::sync::{Arc, atomic::AtomicU64};
 
 use robo_pope::app::{
+    App, CommandScope,
     message_indexer::MessageDatabase,
     store::{MemoryStore, Store},
-    App, CommandScope,
 };
-use serenity::{all::{CommandType, GuildId}, http::HttpBuilder};
+use serenity::{
+    all::{CommandType, GuildId},
+    http::HttpBuilder,
+};
 
-use crate::commands::test::{register_demo_command, DemoDatabase};
+use crate::commands::test::{DemoDatabase, register_demo_command};
 
 #[test]
 fn demo_registers_test_as_a_guild_scoped_slash_command() {

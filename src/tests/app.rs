@@ -1,10 +1,10 @@
-use std::sync::Arc;
-use serenity::all::Http;
+use super::support::{OtherData, TestData, app};
 use crate::app::App;
 use crate::app::registry::{ModalRegistry, PageRegistry};
 use crate::app::store::{MemoryStore, Store};
 use crate::page::{PageDefinition, PageItem};
-use super::support::{app, OtherData, TestData};
+use serenity::all::Http;
+use std::sync::Arc;
 
 #[test]
 fn app_clone_shares_the_same_owned_database() {
@@ -31,7 +31,11 @@ fn app_constructor_initializes_empty_registries_and_keeps_database() {
     // bypassing its responsibility with a hand-built App.
     let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
     let db = Arc::new(());
-    let app = App::new(Arc::new(serenity::http::HttpBuilder::without_token().build()), db, store);
+    let app = App::new(
+        Arc::new(serenity::http::HttpBuilder::without_token().build()),
+        db,
+        store,
+    );
     assert!(!app.pages.contains("missing-page"));
     assert!(!app.modals.contains("missing-modal"));
 }
@@ -41,15 +45,24 @@ fn page_registry_holds_multiple_page_data_types() {
     // First-principles check: one App must register Pages with different T types,
     // while each typed query recovers its own definition.
     let registry = PageRegistry::default();
-    registry.insert(Arc::new(PageDefinition::<TestData> {
-        id: "users".into(), items: Vec::<PageItem<TestData>>::new(),
-    })).unwrap();
-    registry.insert(Arc::new(PageDefinition::<OtherData> {
-        id: "settings".into(), items: Vec::<PageItem<OtherData>>::new(),
-    })).unwrap();
+    registry
+        .insert(Arc::new(PageDefinition::<TestData> {
+            id: "users".into(),
+            items: Vec::<PageItem<TestData>>::new(),
+        }))
+        .unwrap();
+    registry
+        .insert(Arc::new(PageDefinition::<OtherData> {
+            id: "settings".into(),
+            items: Vec::<PageItem<OtherData>>::new(),
+        }))
+        .unwrap();
 
     assert_eq!(registry.query::<TestData>("users").unwrap().id(), "users");
-    assert_eq!(registry.query::<OtherData>("settings").unwrap().id(), "settings");
+    assert_eq!(
+        registry.query::<OtherData>("settings").unwrap().id(),
+        "settings"
+    );
 }
 
 #[test]
@@ -58,7 +71,8 @@ fn page_registry_rejects_duplicate_definition_ids() {
     // existing ID could route old messages to the wrong callback.
     let registry = PageRegistry::default();
     let definition = Arc::new(PageDefinition::<TestData> {
-        id: "unique".into(), items: Vec::new(),
+        id: "unique".into(),
+        items: Vec::new(),
     });
     registry.insert(definition.clone()).unwrap();
     assert!(registry.insert(definition).is_err());
@@ -69,9 +83,12 @@ fn page_registry_rejects_a_query_using_the_wrong_data_type() {
     // First-principles check: registry type erasure is internal. A mismatched
     // typed query must be an error rather than an invalid downcast or panic.
     let registry = PageRegistry::default();
-    registry.insert(Arc::new(PageDefinition::<TestData> {
-        id: "users".into(), items: Vec::new(),
-    })).unwrap();
+    registry
+        .insert(Arc::new(PageDefinition::<TestData> {
+            id: "users".into(),
+            items: Vec::new(),
+        }))
+        .unwrap();
     assert!(registry.query::<OtherData>("users").is_err());
 }
 
@@ -98,7 +115,9 @@ async fn registered_page_and_modal_can_be_queried_then_rendered_through_app() {
 
     let page = app.pages.query::<TestData>("query-page").unwrap();
     let rendered_page = page.render(&app, TestData::default()).await.unwrap();
-    let page_json = serde_json::to_value(rendered_page.into_components()).unwrap().to_string();
+    let page_json = serde_json::to_value(rendered_page.into_components())
+        .unwrap()
+        .to_string();
     assert!(page_json.contains("Queried Page"));
 
     Modal::<TestData>::new("query-modal")

@@ -10,11 +10,15 @@ pub enum ButtonSlot<T, D = std::sync::Arc<()>> {
 }
 
 impl<T, D> From<Button<T, D>> for ButtonSlot<T, D> {
-    fn from(value: Button<T, D>) -> Self { Self::Button(value) }
+    fn from(value: Button<T, D>) -> Self {
+        Self::Button(value)
+    }
 }
 
 impl<T, D> From<LinkButton<T, D>> for ButtonSlot<T, D> {
-    fn from(value: LinkButton<T, D>) -> Self { Self::LinkButton(value) }
+    fn from(value: LinkButton<T, D>) -> Self {
+        Self::LinkButton(value)
+    }
 }
 
 impl<T, D> From<Option<Button<T, D>>> for ButtonSlot<T, D> {
@@ -40,7 +44,9 @@ pub struct ButtonRow<T, D = std::sync::Arc<()>> {
 
 impl<T, D> ButtonRow<T, D> {
     /// Creates a row from its five fixed positions.
-    pub fn new(slots: ButtonSlots<T, D>) -> Self { Self { slots } }
+    pub fn new(slots: ButtonSlots<T, D>) -> Self {
+        Self { slots }
+    }
 
     /// Counts populated slots; render validation rejects an empty row.
     pub fn populated(&self) -> usize {

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use super::support::app;
 use crate::app::App;
 use crate::app::store::{MemoryStore, SqliteStore, Store};
-use super::support::app;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct HostDatabase {
@@ -59,10 +59,10 @@ fn cloned_app_preserves_the_same_typed_database_value() {
 async fn dynamic_property_and_execution_callbacks_read_named_host_database_fields() {
     // FIRST: App<D> keeps its concrete host database type all the way into both
     // render-time and interaction-time callbacks.
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use super::support::{TestData, component_interaction};
     use crate::app::store::derive_custom_id;
     use crate::page::{Button, ButtonStyle};
-    use super::support::{component_interaction, TestData};
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     let database = Arc::new(HostDatabase {
         messages: Arc::from("message repository"),
@@ -80,17 +80,21 @@ async fn dynamic_property_and_execution_callbacks_read_named_host_database_field
     let serialized = serde_json::to_vec(&data).unwrap();
     let custom_id = derive_custom_id("typed-database-callback", "open-users", &serialized).unwrap();
 
-    let page = app.page::<TestData>("typed-database-callback")
-        .add_text(move |ctx: crate::app::RenderCtx<std::sync::Arc<HostDatabase>>, _data: std::sync::Arc<TestData>| {
-            let observed = render_flag.clone();
-            async move {
-                observed.store(
-                    ctx.app.db.users.as_ref() == "user repository",
-                    Ordering::SeqCst,
-                );
-                Ok("Users".to_owned())
-            }
-        })
+    let page = app
+        .page::<TestData>("typed-database-callback")
+        .add_text(
+            move |ctx: crate::app::RenderCtx<std::sync::Arc<HostDatabase>>,
+                  _data: std::sync::Arc<TestData>| {
+                let observed = render_flag.clone();
+                async move {
+                    observed.store(
+                        ctx.app.db.users.as_ref() == "user repository",
+                        Ordering::SeqCst,
+                    );
+                    Ok("Users".to_owned())
+                }
+            },
+        )
         .add_button_row((
             Button::new(
                 "Open users",
@@ -120,7 +124,9 @@ async fn dynamic_property_and_execution_callbacks_read_named_host_database_field
     page.render(&app, data).await.unwrap();
     assert!(render_observed.load(Ordering::SeqCst));
 
-    app.dispatch_interaction(component_interaction(&custom_id.0)).await.unwrap();
+    app.dispatch_interaction(component_interaction(&custom_id.0))
+        .await
+        .unwrap();
     assert!(execution_observed.load(Ordering::SeqCst));
 }
 

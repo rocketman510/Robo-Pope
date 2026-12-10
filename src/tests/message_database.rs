@@ -18,13 +18,18 @@ fn message(id: &str, content: &str) -> MessageInput {
 #[tokio::test]
 async fn batch_ingestion_returns_preexisting_state_and_inserts_missing_messages() {
     let db = MessageDatabase::in_memory().unwrap();
-    db.ingest_batch(vec![message("2", "existing")]).await.unwrap();
+    db.ingest_batch(vec![message("2", "existing")])
+        .await
+        .unwrap();
 
-    let already_indexed = db.ingest_batch(vec![
-        message("1", "newer missing"),
-        message("2", "already present"),
-        message("3", "newer missing too"),
-    ]).await.unwrap();
+    let already_indexed = db
+        .ingest_batch(vec![
+            message("1", "newer missing"),
+            message("2", "already present"),
+            message("3", "newer missing too"),
+        ])
+        .await
+        .unwrap();
 
     assert_eq!(already_indexed, vec![false, true, false]);
     assert!(db.contains_message("1".into()).await.unwrap());
@@ -38,7 +43,10 @@ async fn batch_ingestion_is_idempotent_and_does_not_replace_the_original_revisio
     let db = MessageDatabase::in_memory().unwrap();
     let first = message("100", "original content");
 
-    assert_eq!(db.ingest_batch(vec![first.clone()]).await.unwrap(), vec![false]);
+    assert_eq!(
+        db.ingest_batch(vec![first.clone()]).await.unwrap(),
+        vec![false]
+    );
     assert_eq!(db.ingest_batch(vec![first]).await.unwrap(), vec![true]);
     assert_eq!(db.revision_count("100".into()).await.unwrap(), 1);
 
@@ -50,14 +58,26 @@ async fn batch_ingestion_is_idempotent_and_does_not_replace_the_original_revisio
 #[tokio::test]
 async fn edits_append_revisions_and_latest_content_is_selected_by_timestamp() {
     let db = MessageDatabase::in_memory().unwrap();
-    db.ingest_batch(vec![message("200", "original")]).await.unwrap();
+    db.ingest_batch(vec![message("200", "original")])
+        .await
+        .unwrap();
 
-    let first_hash = db.append_revision(
-        "200".into(), "2026-12-02T12:01:00.000Z".into(), "first edit".into(),
-    ).await.unwrap();
-    let second_hash = db.append_revision(
-        "200".into(), "2026-12-02T12:02:00.000Z".into(), "second edit".into(),
-    ).await.unwrap();
+    let first_hash = db
+        .append_revision(
+            "200".into(),
+            "2026-12-02T12:01:00.000Z".into(),
+            "first edit".into(),
+        )
+        .await
+        .unwrap();
+    let second_hash = db
+        .append_revision(
+            "200".into(),
+            "2026-12-02T12:02:00.000Z".into(),
+            "second edit".into(),
+        )
+        .await
+        .unwrap();
 
     assert_ne!(first_hash, second_hash);
     assert_eq!(db.revision_count("200".into()).await.unwrap(), 3);
@@ -71,11 +91,19 @@ async fn edits_append_revisions_and_latest_content_is_selected_by_timestamp() {
 #[tokio::test]
 async fn revision_identity_includes_content_even_when_timestamps_match() {
     let db = MessageDatabase::in_memory().unwrap();
-    db.ingest_batch(vec![message("300", "original")]).await.unwrap();
+    db.ingest_batch(vec![message("300", "original")])
+        .await
+        .unwrap();
     let timestamp = "2026-12-02T12:03:00.000Z".to_owned();
 
-    let a = db.append_revision("300".into(), timestamp.clone(), "alpha".into()).await.unwrap();
-    let b = db.append_revision("300".into(), timestamp, "bravo".into()).await.unwrap();
+    let a = db
+        .append_revision("300".into(), timestamp.clone(), "alpha".into())
+        .await
+        .unwrap();
+    let b = db
+        .append_revision("300".into(), timestamp, "bravo".into())
+        .await
+        .unwrap();
 
     assert_ne!(a, b);
     assert_eq!(db.revision_count("300".into()).await.unwrap(), 3);
@@ -90,7 +118,14 @@ async fn user_supplied_message_text_is_stored_as_data_not_executed_as_sql() {
 
     db.ingest_batch(vec![input]).await.unwrap();
 
-    assert_eq!(db.latest_revision("400".into()).await.unwrap().unwrap().content, hostile);
+    assert_eq!(
+        db.latest_revision("400".into())
+            .await
+            .unwrap()
+            .unwrap()
+            .content,
+        hostile
+    );
     assert!(db.contains_message("400".into()).await.unwrap());
     assert_eq!(db.revision_count("400".into()).await.unwrap(), 1);
 }
@@ -98,34 +133,64 @@ async fn user_supplied_message_text_is_stored_as_data_not_executed_as_sql() {
 #[tokio::test]
 async fn deletion_marks_metadata_without_erasing_message_history() {
     let db = MessageDatabase::in_memory().unwrap();
-    db.ingest_batch(vec![message("600", "kept forever")]).await.unwrap();
+    db.ingest_batch(vec![message("600", "kept forever")])
+        .await
+        .unwrap();
 
-    db.mark_deleted("600".into(), "2026-12-02T12:06:00.000Z".into()).await.unwrap();
+    db.mark_deleted("600".into(), "2026-12-02T12:06:00.000Z".into())
+        .await
+        .unwrap();
 
     let metadata = db.metadata("600".into()).await.unwrap().unwrap();
-    assert_eq!(metadata.deleted_at.as_deref(), Some("2026-12-02T12:06:00.000Z"));
+    assert_eq!(
+        metadata.deleted_at.as_deref(),
+        Some("2026-12-02T12:06:00.000Z")
+    );
     assert_eq!(db.revision_count("600".into()).await.unwrap(), 1);
-    assert_eq!(db.latest_revision("600".into()).await.unwrap().unwrap().content, "kept forever");
+    assert_eq!(
+        db.latest_revision("600".into())
+            .await
+            .unwrap()
+            .unwrap()
+            .content,
+        "kept forever"
+    );
 }
 
 #[tokio::test]
 async fn a_revision_cannot_be_attached_to_an_unknown_message() {
     let db = MessageDatabase::in_memory().unwrap();
-    assert!(db.append_revision(
-        "missing".into(), "2026-12-02T12:07:00.000Z".into(), "content".into(),
-    ).await.is_err());
+    assert!(
+        db.append_revision(
+            "missing".into(),
+            "2026-12-02T12:07:00.000Z".into(),
+            "content".into(),
+        )
+        .await
+        .is_err()
+    );
 }
 
 #[tokio::test]
 async fn revisions_query_returns_the_full_history_in_chronological_order() {
     let db = MessageDatabase::in_memory().unwrap();
-    db.ingest_batch(vec![message("700", "original")]).await.unwrap();
+    db.ingest_batch(vec![message("700", "original")])
+        .await
+        .unwrap();
     db.append_revision(
-        "700".into(), "2026-12-02T12:08:00.000Z".into(), "edit one".into(),
-    ).await.unwrap();
+        "700".into(),
+        "2026-12-02T12:08:00.000Z".into(),
+        "edit one".into(),
+    )
+    .await
+    .unwrap();
     db.append_revision(
-        "700".into(), "2026-12-02T12:09:00.000Z".into(), "edit two".into(),
-    ).await.unwrap();
+        "700".into(),
+        "2026-12-02T12:09:00.000Z".into(),
+        "edit two".into(),
+    )
+    .await
+    .unwrap();
 
     let revisions = db.revisions("700".into()).await.unwrap();
     assert_eq!(revisions.len(), 3);
@@ -138,15 +203,19 @@ async fn revisions_query_returns_the_full_history_in_chronological_order() {
 #[tokio::test]
 async fn repeating_the_same_edit_event_is_idempotent() {
     let db = MessageDatabase::in_memory().unwrap();
-    db.ingest_batch(vec![message("701", "original")]).await.unwrap();
+    db.ingest_batch(vec![message("701", "original")])
+        .await
+        .unwrap();
 
     let timestamp = "2026-12-02T12:10:00.000Z".to_owned();
-    let first = db.append_revision(
-        "701".into(), timestamp.clone(), "same edit".into(),
-    ).await.unwrap();
-    let second = db.append_revision(
-        "701".into(), timestamp, "same edit".into(),
-    ).await.unwrap();
+    let first = db
+        .append_revision("701".into(), timestamp.clone(), "same edit".into())
+        .await
+        .unwrap();
+    let second = db
+        .append_revision("701".into(), timestamp, "same edit".into())
+        .await
+        .unwrap();
 
     assert_eq!(first, second);
     assert_eq!(db.revision_count("701".into()).await.unwrap(), 2);
@@ -181,39 +250,61 @@ async fn live_insert_during_history_scan_is_not_mistaken_for_a_clean_boundary() 
     let db = MessageDatabase::in_memory().unwrap();
     // The live Gateway handler records the newest message while the indexer
     // is still working through older messages in this channel.
-    db.ingest_batch(vec![message("704", "live newest")]).await.unwrap();
+    db.ingest_batch(vec![message("704", "live newest")])
+        .await
+        .unwrap();
 
-    let first_page = db.ingest_batch(vec![
-        message("704", "live newest"),
-        message("705", "older, not yet indexed"),
-        message("706", "oldest, not yet indexed"),
-    ]).await.unwrap();
+    let first_page = db
+        .ingest_batch(vec![
+            message("704", "live newest"),
+            message("705", "older, not yet indexed"),
+            message("706", "oldest, not yet indexed"),
+        ])
+        .await
+        .unwrap();
 
     assert_eq!(first_page, vec![true, false, false]);
 
     let mut boundary = IndexBoundary::default();
-    assert_eq!(boundary.observe_batch(&first_page), BoundaryDecision::Continue);
+    assert_eq!(
+        boundary.observe_batch(&first_page),
+        BoundaryDecision::Continue
+    );
     assert!(boundary.has_discontinuity());
 
-    let older_page = db.ingest_batch(vec![
-        message("707", "even older, not yet indexed"),
-        message("708", "even older, not yet indexed"),
-    ]).await.unwrap();
+    let older_page = db
+        .ingest_batch(vec![
+            message("707", "even older, not yet indexed"),
+            message("708", "even older, not yet indexed"),
+        ])
+        .await
+        .unwrap();
     assert_eq!(older_page, vec![false, false]);
-    assert_eq!(boundary.observe_batch(&older_page), BoundaryDecision::Continue);
+    assert_eq!(
+        boundary.observe_batch(&older_page),
+        BoundaryDecision::Continue
+    );
 
     // Once an older section has actually been indexed, it forms the complete
     // older run that confirms the boundary.
     db.ingest_batch(vec![
         message("709", "previously indexed"),
         message("710", "previously indexed"),
-    ]).await.unwrap();
-    let existing_page = db.ingest_batch(vec![
-        message("709", "previously indexed"),
-        message("710", "previously indexed"),
-    ]).await.unwrap();
+    ])
+    .await
+    .unwrap();
+    let existing_page = db
+        .ingest_batch(vec![
+            message("709", "previously indexed"),
+            message("710", "previously indexed"),
+        ])
+        .await
+        .unwrap();
     assert_eq!(existing_page, vec![true, true]);
-    assert_eq!(boundary.observe_batch(&existing_page), BoundaryDecision::Stop);
+    assert_eq!(
+        boundary.observe_batch(&existing_page),
+        BoundaryDecision::Stop
+    );
 }
 
 #[tokio::test]
@@ -229,18 +320,26 @@ async fn file_database_preserves_messages_after_reopening() {
 
     {
         let db = MessageDatabase::open(&path).unwrap();
-        db.ingest_batch(vec![message("711", "persistent message")]).await.unwrap();
+        db.ingest_batch(vec![message("711", "persistent message")])
+            .await
+            .unwrap();
         db.append_revision(
             "711".into(),
             "2026-12-02T12:12:00.000Z".into(),
             "persistent edit".into(),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
     }
 
     {
         let db = MessageDatabase::open(&path).unwrap();
         assert_eq!(
-            db.latest_revision("711".into()).await.unwrap().unwrap().content,
+            db.latest_revision("711".into())
+                .await
+                .unwrap()
+                .unwrap()
+                .content,
             "persistent edit",
         );
     }
@@ -253,14 +352,27 @@ async fn file_database_preserves_messages_after_reopening() {
 #[tokio::test]
 async fn same_timestamp_different_edits_retain_insertion_order_as_latest() {
     let db = MessageDatabase::in_memory().unwrap();
-    db.ingest_batch(vec![message("712", "original")]).await.unwrap();
+    db.ingest_batch(vec![message("712", "original")])
+        .await
+        .unwrap();
     let timestamp = "2026-12-02T12:13:00.000Z".to_owned();
 
-    db.append_revision("712".into(), timestamp.clone(), "first".into()).await.unwrap();
-    db.append_revision("712".into(), timestamp, "second".into()).await.unwrap();
+    db.append_revision("712".into(), timestamp.clone(), "first".into())
+        .await
+        .unwrap();
+    db.append_revision("712".into(), timestamp, "second".into())
+        .await
+        .unwrap();
 
     let latest = db.latest_revision("712".into()).await.unwrap().unwrap();
     assert_eq!(latest.content, "second");
-    assert_eq!(db.revisions("712".into()).await.unwrap().last().unwrap().content, "second");
+    assert_eq!(
+        db.revisions("712".into())
+            .await
+            .unwrap()
+            .last()
+            .unwrap()
+            .content,
+        "second"
+    );
 }
-

@@ -3,8 +3,8 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
+use super::support::{TestData, app};
 use crate::page::{Container, Element, Page, Section, Separator, Thumbnail};
-use super::support::{app, TestData};
 
 #[tokio::test]
 async fn frame_resolver_receives_render_context_and_shared_page_data() {
@@ -14,7 +14,10 @@ async fn frame_resolver_receives_render_context_and_shared_page_data() {
     let page = Page::<TestData>::new("frame-context")
         .add_frame(|ctx, data| async move {
             let _database = ctx.app.db.clone();
-            Ok(vec![Element::text(format!("{}:{}", data.label, data.count))])
+            Ok(vec![Element::text(format!(
+                "{}:{}",
+                data.label, data.count
+            ))])
         })
         .register(&app)
         .unwrap();
@@ -49,7 +52,9 @@ async fn frame_expands_heterogeneous_elements_in_returned_order() {
         .unwrap();
 
     let rendered = page.render(&app, TestData::default()).await.unwrap();
-    let json = serde_json::to_value(rendered.into_components()).unwrap().to_string();
+    let json = serde_json::to_value(rendered.into_components())
+        .unwrap()
+        .to_string();
     let first = json.find("First element").unwrap();
     let second = json.find("Second element").unwrap();
     let third = json.find("Third element").unwrap();
@@ -85,19 +90,17 @@ async fn multiple_frames_expand_in_page_order() {
     let app = app();
     let page = Page::<TestData>::new("multiple-frames")
         .add_text("Header")
-        .add_frame(|_ctx, _data| async move {
-            Ok(vec![Element::text("First Frame")])
-        })
+        .add_frame(|_ctx, _data| async move { Ok(vec![Element::text("First Frame")]) })
         .add_separator(Separator::new())
-        .add_frame(|_ctx, _data| async move {
-            Ok(vec![Element::text("Second Frame")])
-        })
+        .add_frame(|_ctx, _data| async move { Ok(vec![Element::text("Second Frame")]) })
         .add_text("Footer")
         .register(&app)
         .unwrap();
 
     let rendered = page.render(&app, TestData::default()).await.unwrap();
-    let json = serde_json::to_value(rendered.into_components()).unwrap().to_string();
+    let json = serde_json::to_value(rendered.into_components())
+        .unwrap()
+        .to_string();
     let header = json.find("Header").unwrap();
     let first = json.find("First Frame").unwrap();
     let second = json.find("Second Frame").unwrap();
@@ -128,9 +131,7 @@ async fn an_empty_frame_contributes_no_components() {
     // FIRST: a Frame callback may return an empty collection.
     let app = app();
     let page = Page::<TestData>::new("empty-frame")
-        .add_frame(|_ctx, _data| async move {
-            Ok(Vec::<Element<TestData>>::new())
-        })
+        .add_frame(|_ctx, _data| async move { Ok(Vec::<Element<TestData>>::new()) })
         .register(&app)
         .unwrap();
 

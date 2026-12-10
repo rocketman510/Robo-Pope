@@ -1,5 +1,5 @@
-use crate::page::{Execution, Selection};
 use super::support::TestData;
+use crate::page::{Execution, Selection};
 
 #[test]
 fn button_execution_has_a_stable_developer_defined_id() {

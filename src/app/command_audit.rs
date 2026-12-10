@@ -114,9 +114,8 @@ impl AuditInvocation {
         role_ids: impl IntoIterator<Item = String>,
         permissions_snapshot: Option<String>,
     ) -> Self {
-        self.actor_role_ids_json =
-            serde_json::to_string(&role_ids.into_iter().collect::<Vec<_>>())
-                .expect("serializing a vector of strings cannot fail");
+        self.actor_role_ids_json = serde_json::to_string(&role_ids.into_iter().collect::<Vec<_>>())
+            .expect("serializing a vector of strings cannot fail");
         self.permissions_snapshot = permissions_snapshot;
         self
     }
@@ -135,25 +134,44 @@ impl AuditInvocation {
         valid_id(&self.interaction_id, "interaction_id")?;
         valid_id(&self.actor_user_id, "actor_user_id")?;
         for (value, field) in [
-            (self.application_command_id.as_deref(), "application_command_id"),
+            (
+                self.application_command_id.as_deref(),
+                "application_command_id",
+            ),
             (self.guild_id.as_deref(), "guild_id"),
             (self.channel_id.as_deref(), "channel_id"),
             (self.target_user_id.as_deref(), "target_user_id"),
             (self.target_message_id.as_deref(), "target_message_id"),
-            (self.target_message_channel_id.as_deref(), "target_message_channel_id"),
-            (self.target_message_author_id.as_deref(), "target_message_author_id"),
+            (
+                self.target_message_channel_id.as_deref(),
+                "target_message_channel_id",
+            ),
+            (
+                self.target_message_author_id.as_deref(),
+                "target_message_author_id",
+            ),
         ] {
-            if let Some(value) = value { valid_id(value, field)?; }
+            if let Some(value) = value {
+                valid_id(value, field)?;
+            }
         }
-        anyhow::ensure!(!self.command_name.is_empty() && self.command_name.chars().count() <= 32,
-            "command_name must contain between 1 and 32 characters");
+        anyhow::ensure!(
+            !self.command_name.is_empty() && self.command_name.chars().count() <= 32,
+            "command_name must contain between 1 and 32 characters"
+        );
         anyhow::ensure!(self.invoked_at.len() <= 64, "invoked_at is too long");
-        anyhow::ensure!(self.options_json.len() <= 100_000, "command options exceed the audit size limit");
+        anyhow::ensure!(
+            self.options_json.len() <= 100_000,
+            "command options exceed the audit size limit"
+        );
         let _: serde_json::Value = serde_json::from_str(&self.options_json)
             .map_err(|_| anyhow::anyhow!("options_json is not valid JSON"))?;
         let roles: Vec<String> = serde_json::from_str(&self.actor_role_ids_json)
             .map_err(|_| anyhow::anyhow!("actor_role_ids_json is not valid JSON"))?;
-        anyhow::ensure!(roles.len() <= 250, "actor role snapshot exceeds the audit size limit");
+        anyhow::ensure!(
+            roles.len() <= 250,
+            "actor role snapshot exceeds the audit size limit"
+        );
         for role_id in &roles {
             valid_id(role_id, "actor role ID")?;
         }
@@ -173,13 +191,20 @@ pub enum AuditOutcome {
 
 /// Storage contract for durable command invocation history.
 pub trait CommandAuditStore: Send + Sync {
-    fn begin_invocation<'a>(&'a self, invocation: AuditInvocation)
-        -> BoxFuture<'a, anyhow::Result<()>>;
-    fn finish_invocation<'a>(
-        &'a self, interaction_id: &'a str, outcome: AuditOutcome, completed_at: &'a str,
+    fn begin_invocation<'a>(
+        &'a self,
+        invocation: AuditInvocation,
     ) -> BoxFuture<'a, anyhow::Result<()>>;
-    fn find_invocation<'a>(&'a self, interaction_id: &'a str)
-        -> BoxFuture<'a, anyhow::Result<Option<AuditInvocation>>>;
+    fn finish_invocation<'a>(
+        &'a self,
+        interaction_id: &'a str,
+        outcome: AuditOutcome,
+        completed_at: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<()>>;
+    fn find_invocation<'a>(
+        &'a self,
+        interaction_id: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<Option<AuditInvocation>>>;
 }
 
 /// SQLite implementation of the durable command audit store.
@@ -217,20 +242,25 @@ impl SqliteAuditStore {
              CREATE INDEX IF NOT EXISTS command_invocations_guild_time
                  ON command_invocations(guild_id, invoked_at);
              CREATE INDEX IF NOT EXISTS command_invocations_actor_time
-                 ON command_invocations(actor_user_id, invoked_at);"
+                 ON command_invocations(actor_user_id, invoked_at);",
         )?;
-        Ok(Self { connection: Arc::new(Mutex::new(connection)) })
+        Ok(Self {
+            connection: Arc::new(Mutex::new(connection)),
+        })
     }
 }
 
 impl CommandAuditStore for SqliteAuditStore {
-    fn begin_invocation<'a>(&'a self, invocation: AuditInvocation)
-        -> BoxFuture<'a, anyhow::Result<()>> {
+    fn begin_invocation<'a>(
+        &'a self,
+        invocation: AuditInvocation,
+    ) -> BoxFuture<'a, anyhow::Result<()>> {
         let connection = self.connection.clone();
         Box::pin(async move {
             tokio::task::spawn_blocking(move || -> anyhow::Result<()> {
                 invocation.validate()?;
-                let connection = connection.lock()
+                let connection = connection
+                    .lock()
                     .map_err(|_| anyhow::anyhow!("Command audit SQLite lock was poisoned"))?;
                 let command_type = serde_json::to_string(&invocation.command_type)?;
                 connection.execute(
@@ -263,12 +293,16 @@ impl CommandAuditStore for SqliteAuditStore {
                     ],
                 )?;
                 Ok(())
-            }).await?
+            })
+            .await?
         })
     }
 
     fn finish_invocation<'a>(
-        &'a self, interaction_id: &'a str, outcome: AuditOutcome, completed_at: &'a str,
+        &'a self,
+        interaction_id: &'a str,
+        outcome: AuditOutcome,
+        completed_at: &'a str,
     ) -> BoxFuture<'a, anyhow::Result<()>> {
         let connection = self.connection.clone();
         let id = interaction_id.to_owned();
@@ -298,45 +332,50 @@ impl CommandAuditStore for SqliteAuditStore {
         })
     }
 
-    fn find_invocation<'a>(&'a self, interaction_id: &'a str)
-        -> BoxFuture<'a, anyhow::Result<Option<AuditInvocation>>> {
+    fn find_invocation<'a>(
+        &'a self,
+        interaction_id: &'a str,
+    ) -> BoxFuture<'a, anyhow::Result<Option<AuditInvocation>>> {
         let connection = self.connection.clone();
         let id = interaction_id.to_owned();
         Box::pin(async move {
             tokio::task::spawn_blocking(move || -> anyhow::Result<Option<AuditInvocation>> {
-                let connection = connection.lock()
+                let connection = connection
+                    .lock()
                     .map_err(|_| anyhow::anyhow!("Command audit SQLite lock was poisoned"))?;
-                let row = connection.query_row(
-                    "SELECT interaction_id, application_command_id, command_name, command_type,
+                let row = connection
+                    .query_row(
+                        "SELECT interaction_id, application_command_id, command_name, command_type,
                             guild_id, channel_id, actor_user_id, invoked_at, options_json,
                             target_user_id, target_message_id, target_message_channel_id,
                             target_message_author_id, actor_role_ids_json, permissions_snapshot,
                             status, completed_at, error_code
                      FROM command_invocations WHERE interaction_id = ?1",
-                    params![id],
-                    |row| {
-                        Ok((
-                            row.get::<_, String>(0)?,
-                            row.get::<_, Option<String>>(1)?,
-                            row.get::<_, String>(2)?,
-                            row.get::<_, String>(3)?,
-                            row.get::<_, Option<String>>(4)?,
-                            row.get::<_, Option<String>>(5)?,
-                            row.get::<_, String>(6)?,
-                            row.get::<_, String>(7)?,
-                            row.get::<_, String>(8)?,
-                            row.get::<_, Option<String>>(9)?,
-                            row.get::<_, Option<String>>(10)?,
-                            row.get::<_, Option<String>>(11)?,
-                            row.get::<_, Option<String>>(12)?,
-                            row.get::<_, String>(13)?,
-                            row.get::<_, Option<String>>(14)?,
-                            row.get::<_, String>(15)?,
-                            row.get::<_, Option<String>>(16)?,
-                            row.get::<_, Option<String>>(17)?,
-                        ))
-                    },
-                ).optional()?;
+                        params![id],
+                        |row| {
+                            Ok((
+                                row.get::<_, String>(0)?,
+                                row.get::<_, Option<String>>(1)?,
+                                row.get::<_, String>(2)?,
+                                row.get::<_, String>(3)?,
+                                row.get::<_, Option<String>>(4)?,
+                                row.get::<_, Option<String>>(5)?,
+                                row.get::<_, String>(6)?,
+                                row.get::<_, String>(7)?,
+                                row.get::<_, String>(8)?,
+                                row.get::<_, Option<String>>(9)?,
+                                row.get::<_, Option<String>>(10)?,
+                                row.get::<_, Option<String>>(11)?,
+                                row.get::<_, Option<String>>(12)?,
+                                row.get::<_, String>(13)?,
+                                row.get::<_, Option<String>>(14)?,
+                                row.get::<_, String>(15)?,
+                                row.get::<_, Option<String>>(16)?,
+                                row.get::<_, Option<String>>(17)?,
+                            ))
+                        },
+                    )
+                    .optional()?;
                 row.map(|row| {
                     let command_type: CommandType = serde_json::from_str(&row.3)?;
                     Ok(AuditInvocation {
@@ -359,8 +398,10 @@ impl CommandAuditStore for SqliteAuditStore {
                         completed_at: row.16,
                         error_code: row.17,
                     })
-                }).transpose()
-            }).await?
+                })
+                .transpose()
+            })
+            .await?
         })
     }
 }

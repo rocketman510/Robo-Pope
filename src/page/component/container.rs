@@ -1,8 +1,10 @@
 //! Container with ordered component children, optional dynamic accent, and spoiler.
+use super::{
+    Button, ButtonRow, ButtonSlot, Component, File, LinkButton, MediaGallery, Section, Separator,
+    Text,
+};
 use crate::page::select::SelectMenu;
 use crate::page::value::{IntoValue, Value};
-use super::{Button, ButtonRow, ButtonSlot, Component, File, LinkButton, MediaGallery,
-    Section, Separator, Text};
 
 /// A component child in a Container.
 pub enum ContainerItem<T, D = std::sync::Arc<()>> {
@@ -22,7 +24,11 @@ pub struct Container<T, D = std::sync::Arc<()>> {
 impl<T, D> Container<T, D> {
     /// Starts an empty, non-spoiler Container with no accent color.
     pub fn new() -> Self {
-        Self { accent_color: None, spoiler: false, children: Vec::new() }
+        Self {
+            accent_color: None,
+            spoiler: false,
+            children: Vec::new(),
+        }
     }
 
     /// Sets a static or dynamic accent color.
@@ -32,37 +38,41 @@ impl<T, D> Container<T, D> {
     }
 
     /// Sets the Container spoiler flag.
-    pub fn set_spoiler(mut self, value: bool) -> Self { self.spoiler = value; self }
+    pub fn set_spoiler(mut self, value: bool) -> Self {
+        self.spoiler = value;
+        self
+    }
 
     /// Appends a Text Display child.
     pub fn add_text<V: IntoValue<String, T, D>>(mut self, value: V) -> Self {
-        self.children.push(ContainerItem::Component(Component::Text(Text::new(value))));
+        self.children
+            .push(ContainerItem::Component(Component::Text(Text::new(value))));
         self
     }
 
     /// Appends a Section child.
     pub fn add_section(mut self, value: Section<T, D>) -> Self {
-        self.children.push(ContainerItem::Component(Component::Section(value)));
+        self.children
+            .push(ContainerItem::Component(Component::Section(value)));
         self
     }
 
     /// Appends a Separator child.
     pub fn add_separator(mut self, value: Separator<T, D>) -> Self {
-        self.children.push(ContainerItem::Component(Component::Separator(value)));
+        self.children
+            .push(ContainerItem::Component(Component::Separator(value)));
         self
     }
 
     /// Appends an interactive Button child.
     pub fn add_button(mut self, value: Button<T, D>) -> Self {
-        self.children.push(ContainerItem::Component(Component::Button(value)));
+        self.children
+            .push(ContainerItem::Component(Component::Button(value)));
         self
     }
 
     /// Appends a fixed-slot Button Action Row child.
-    pub fn add_button_row<A, B, C, E, F>(
-        mut self,
-        slots: (A, B, C, E, F),
-    ) -> Self
+    pub fn add_button_row<A, B, C, E, F>(mut self, slots: (A, B, C, E, F)) -> Self
     where
         A: Into<ButtonSlot<T, D>>,
         B: Into<ButtonSlot<T, D>>,
@@ -70,32 +80,45 @@ impl<T, D> Container<T, D> {
         E: Into<ButtonSlot<T, D>>,
         F: Into<ButtonSlot<T, D>>,
     {
-        let slots = (slots.0.into(), slots.1.into(), slots.2.into(), slots.3.into(), slots.4.into());
-        self.children.push(ContainerItem::Component(Component::ButtonRow(ButtonRow::new(slots))));
+        let slots = (
+            slots.0.into(),
+            slots.1.into(),
+            slots.2.into(),
+            slots.3.into(),
+            slots.4.into(),
+        );
+        self.children
+            .push(ContainerItem::Component(Component::ButtonRow(
+                ButtonRow::new(slots),
+            )));
         self
     }
 
     /// Appends a URL Link Button child.
     pub fn add_link_button(mut self, value: LinkButton<T, D>) -> Self {
-        self.children.push(ContainerItem::Component(Component::LinkButton(value)));
+        self.children
+            .push(ContainerItem::Component(Component::LinkButton(value)));
         self
     }
 
     /// Appends a Select menu child; it occupies its own Action Row.
     pub fn add_selection_menu(mut self, value: SelectMenu<T, D>) -> Self {
-        self.children.push(ContainerItem::Component(Component::Select(value)));
+        self.children
+            .push(ContainerItem::Component(Component::Select(value)));
         self
     }
 
     /// Appends a Media Gallery child.
     pub fn add_gallery(mut self, value: MediaGallery<T, D>) -> Self {
-        self.children.push(ContainerItem::Component(Component::MediaGallery(value)));
+        self.children
+            .push(ContainerItem::Component(Component::MediaGallery(value)));
         self
     }
 
     /// Appends an attachment reference child.
     pub fn add_file(mut self, value: File) -> Self {
-        self.children.push(ContainerItem::Component(Component::File(value)));
+        self.children
+            .push(ContainerItem::Component(Component::File(value)));
         self
     }
 }
