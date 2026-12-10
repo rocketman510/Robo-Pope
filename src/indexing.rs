@@ -58,7 +58,10 @@ impl Indexing {
         }
     }
 
-    pub(crate) async fn on_messages_delete_bulk(&self, message_ids: &[serenity::all::MessageId]) {
+    pub(crate) async fn on_messages_delete_bulk(
+        &self,
+        message_ids: &[serenity::all::MessageId],
+    ) {
         for message_id in message_ids {
             if let Err(error) = self.database
                 .mark_deleted(message_id.to_string(), Timestamp::now().to_string())
