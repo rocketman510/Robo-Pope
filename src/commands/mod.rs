@@ -1,6 +1,6 @@
 //! Explicit registration of the application's demo commands.
 
-mod test;
+pub(crate) mod test;
 
 use anyhow::Result;
 use robo_pope::app::App;
