@@ -83,7 +83,11 @@ impl Indexing {
         }
     }
 
-    pub(crate) async fn store_message_update(&self, old_message: Option<&Message>, new_message: &Message) {
+    pub(crate) async fn store_message_update(
+        &self,
+        old_message: Option<&Message>,
+        new_message: &Message,
+    ) {
         let message_id = new_message.id.to_string();
 
         match self.database.contains_message(message_id.clone()).await {
