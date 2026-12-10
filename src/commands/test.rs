@@ -8,6 +8,7 @@ use std::sync::{
 use serde::{Deserialize, Serialize};
 use serenity::all::{GuildId, Interaction};
 
+use robo_pope::app::message_indexer::MessageDatabase;
 use robo_pope::{
     app::{App, CommandScope, Ctx, RenderCtx},
     page::{
