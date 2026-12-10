@@ -1,9 +1,6 @@
 // Application composition and Discord Gateway startup.
 
-use std::sync::{
-    atomic::AtomicU64,
-    Arc,
-};
+use std::sync::{atomic::AtomicU64, Arc};
 
 use anyhow::Context as _;
 use serenity::{
@@ -53,7 +50,9 @@ impl EventHandler for DemoHandler {
                 self.indexing.store_new_message(new_message).await;
             }
             FullEvent::MessageUpdate { old_if_available, event, .. } => {
-                self.indexing.store_message_update(old_if_available.as_ref(), &event.message).await;
+                self.indexing
+                    .store_message_update(old_if_available.as_ref(), &event.message)
+                    .await;
             }
             FullEvent::MessageDelete { deleted_message_id, .. } => {
                 self.indexing.on_message_delete(*deleted_message_id).await;
@@ -62,10 +61,14 @@ impl EventHandler for DemoHandler {
                 self.indexing.on_messages_delete_bulk(multiple_deleted_messages_ids).await;
             }
             FullEvent::ReactionAdd { old_message_if_available, add_reaction, .. } => {
-                self.indexing.store_reaction(ctx, add_reaction, old_message_if_available.as_ref(), true).await;
+                self.indexing
+                    .store_reaction(ctx, add_reaction, old_message_if_available.as_ref(), true)
+                    .await;
             }
             FullEvent::ReactionRemove { old_message_if_available, removed_reaction, .. } => {
-                self.indexing.store_reaction(ctx, removed_reaction, old_message_if_available.as_ref(), false).await;
+                self.indexing
+                    .store_reaction(ctx, removed_reaction, old_message_if_available.as_ref(), false)
+                    .await;
             }
             FullEvent::InteractionCreate { interaction, .. } => {
                 if let Err(error) = self.app.dispatch_interaction(interaction.clone()).await {
