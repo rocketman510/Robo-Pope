@@ -36,7 +36,7 @@ struct DemoForm {
     message: String,
 }
 
-fn register_demo_page(app: &App<DemoDatabase>) -> anyhow::Result<()> {
+pub(crate) fn register_demo_page(app: &App<DemoDatabase>) -> anyhow::Result<()> {
     let page = Page::<DemoData, DemoDatabase>::new("framework-demo")
         .add_text("# Robo-Pope framework showcase")
         .add_text(|ctx: RenderCtx<DemoDatabase>, data: Arc<DemoData>| async move {
@@ -153,7 +153,7 @@ fn register_demo_page(app: &App<DemoDatabase>) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn register_demo_modal(app: &App<DemoDatabase>) -> anyhow::Result<()> {
+pub(crate) fn register_demo_modal(app: &App<DemoDatabase>) -> anyhow::Result<()> {
     let modal = Modal::<DemoData, DemoDatabase>::new("framework-demo-modal")
         .set_title("Framework Demo Form")
         .add_text_input("message", "Your message", TextInputStyle::Short)
