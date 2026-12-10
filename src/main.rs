@@ -1,6 +1,9 @@
 // Application composition and Discord Gateway startup.
 
-use std::sync::Arc;
+use std::sync::{
+    atomic::AtomicU64,
+    Arc,
+};
 
 use anyhow::Context as _;
 use serenity::{
