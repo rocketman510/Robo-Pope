@@ -73,7 +73,7 @@ impl Indexing {
         }
     }
 
-    async fn store_new_message(&self, message: &Message) {
+    pub(crate) async fn store_new_message(&self, message: &Message) {
         let input = message_to_input(message, message.guild_id);
         if let Err(error) = self.database.ingest_batch(vec![input]).await {
             eprintln!(
@@ -83,7 +83,7 @@ impl Indexing {
         }
     }
 
-    async fn store_message_update(&self, old_message: Option<&Message>, new_message: &Message) {
+    pub(crate) async fn store_message_update(&self, old_message: Option<&Message>, new_message: &Message) {
         let message_id = new_message.id.to_string();
 
         match self.database.contains_message(message_id.clone()).await {
@@ -138,7 +138,7 @@ impl Indexing {
         }
     }
 
-    async fn store_reaction(
+    pub(crate) async fn store_reaction(
         &self,
         ctx: &Context,
         reaction: &Reaction,
