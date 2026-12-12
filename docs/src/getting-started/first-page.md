@@ -52,17 +52,15 @@ async fn main() -> Result<()> {
     let page = app
         .page::<WelcomeData>("welcome")
         .add_text("# Welcome")
-        .add_button(Button::new(
-            "Say hello",
-            "say-hello",
-            ButtonStyle::Primary,
-            None,
-            false,
-            |ctx: Ctx<()>, data: WelcomeData| async move {
+        .add_button(Button::new("say-hello")
+            .set_label("Say hello")
+            .set_style(ButtonStyle::Primary)
+            .set_emoji(None)
+            .set_disabled(false)
+            .set_execution(|ctx: Ctx<()>, data: WelcomeData| async move {
                 ctx.reply(format!("Hello, {}!", data.username)).await?;
                 Ok(())
-            },
-        ))
+            }))
         .register(&app)?;
 
     let rendered = page

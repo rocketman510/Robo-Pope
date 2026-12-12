@@ -259,26 +259,24 @@ Section::new()
     )
 ```
 
-A Button is also a valid Section accessory. Its constructor must use the same complete Button argument list described in the Button section:
+A Button is also a valid Section accessory. Configure it with the same ID-first fluent builder described in the Button section:
 
 ```rust
 Section::new()
     .set_text("Open the user's profile.", None, None)
     .set_accessory(
-        Button::new(
-            "View profile",
-            "ViewProfile",
-            ButtonStyle::Secondary,
-            Some("👤".into()),
-            false,
-            |ctx, data| async move {
+        Button::new("ViewProfile")
+            .set_label("View profile")
+            .set_style(ButtonStyle::Secondary)
+            .set_emoji(Some("👤".into()))
+            .set_disabled(false)
+            .set_execution(|ctx, data| async move {
                 Ok(())
-            },
-        )
+            })
     )
 ```
 
-The accessory Button has a static execution ID, an explicit optional emoji value, an explicit disabled Boolean, and an execution callback. The properties that support dynamic values must also accept callbacks in place of their static values.
+The accessory Button uses the same stable execution ID, presentation defaults, and execution configuration as a Button in a Button row. Its display properties may be configured statically or dynamically.
 
 ### Container
 
@@ -365,16 +363,15 @@ Interactive components have a developer-defined execution ID and an explicit asy
 
 ### Button
 
-A Button constructor explicitly defines its label, execution ID, style, optional emoji, disabled state, and execution callback, in that order.
+`Button::new(id)` takes only the stable developer-defined execution ID. It defaults to the label `Unimplemented`, `ButtonStyle::Secondary`, no emoji, and an enabled state. It also installs a placeholder execution that returns an error identifying the Button if invoked. This placeholder behavior is deliberately separate from user-facing interaction responses and developer diagnostics.
 
 ```rust
-Button::new(
-    "Show Level",
-    "ShowLevel",
-    ButtonStyle::Secondary,
-    Some("📊".into()),
-    false,
-    |ctx, data: UserLevelData| async move {
+Button::new("ShowLevel")
+    .set_label("Show Level")
+    .set_style(ButtonStyle::Secondary)
+    .set_emoji(Some("📊".into()))
+    .set_disabled(false)
+    .set_execution(|ctx, data: UserLevelData| async move {
         let user = sqlx::query_as::<_, User>(
             "SELECT * FROM users WHERE id = ?"
         )
@@ -385,51 +382,46 @@ Button::new(
         ctx.reply(format!("Level: {}", user.level)).await?;
 
         Ok(())
-    },
-)
+    })
 ```
 
-The emoji argument is an Option value. Some("📊".into()) supplies an emoji; None means the Button has no emoji. The disabled argument is a Boolean, where true disables the Button and false leaves it enabled.
+`set_label`, `set_style`, `set_emoji`, and `set_disabled` replace their respective defaults and accept either static values or asynchronous callbacks through `IntoValue`. The emoji setter accepts `Option<String>`; use `None` to omit the emoji. The disabled setter accepts a Boolean. Setters are fluent, may be called in any order, and the last call to a given setter wins. `set_execution` replaces the placeholder execution while preserving the ID supplied to `Button::new`.
 
 A Button with no emoji is written explicitly:
 
 ```rust
-Button::new(
-    "Refresh",
-    "Refresh",
-    ButtonStyle::Secondary,
-    None,
-    false,
-    |ctx, data| async move {
+Button::new("Refresh")
+    .set_label("Refresh")
+    .set_style(ButtonStyle::Secondary)
+    .set_emoji(None)
+    .set_disabled(false)
+    .set_execution(|ctx, data| async move {
         Ok(())
-    },
-)
+    })
 ```
 
-The label and style accept a static value or an asynchronous callback returning that value. The emoji is an optional Unicode emoji string, so its value is Option<String>; it may be supplied statically or by an asynchronous callback returning Option<String>. The disabled property is a Boolean and may be supplied statically or by an asynchronous callback returning bool. The execution ID is always a static string, and the execution callback is always explicit.
+The label, style, emoji, and disabled properties all use the existing static-or-dynamic value conversion. The execution ID remains static. A custom execution callback is optional because the constructor provides a placeholder; call `set_execution` to install the actual behavior.
 
 A dynamic-property example is:
 
 ```rust
-Button::new(
-    |ctx, data| async move {
+Button::new("ShowLevel")
+    .set_label(|ctx, data| async move {
         Ok(format!("User {}", data.user_id))
-    },
-    "ShowLevel",
-    |ctx, data| async move {
+    })
+    .set_style(|ctx, data| async move {
         Ok(ButtonStyle::Secondary)
-    },
-    |ctx, data| async move {
+    })
+    .set_emoji(|ctx, data| async move {
         Ok(Some("📊".into()))
-    },
-    |ctx, data| async move {
+    })
+    .set_disabled(|ctx, data| async move {
         Ok(false)
-    },
-    |ctx, data| async move {
+    })
+    .set_execution(|ctx, data| async move {
         ctx.reply("Showing your level.").await?;
         Ok(())
-    },
-)
+    })
 ```
 
 ### Link Button
@@ -458,22 +450,18 @@ Developers add Buttons and Link Buttons to a Page through a fixed five-slot tupl
 ```rust
 Page::<Dataless>::new("Actions")
     .add_button_row((
-        Button::new(
-            "Confirm",
-            "Confirm",
-            ButtonStyle::Success,
-            Some("✅".into()),
-            false,
-            |ctx, data| async move { Ok(()) },
-        ),
-        Button::new(
-            "Cancel",
-            "Cancel",
-            ButtonStyle::Secondary,
-            None,
-            false,
-            |ctx, data| async move { Ok(()) },
-        ),
+        Button::new("Confirm")
+            .set_label("Confirm")
+            .set_style(ButtonStyle::Success)
+            .set_emoji(Some("✅".into()))
+            .set_disabled(false)
+            .set_execution(|ctx, data| async move { Ok(()) }),
+        Button::new("Cancel")
+            .set_label("Cancel")
+            .set_style(ButtonStyle::Secondary)
+            .set_emoji(None)
+            .set_disabled(false)
+            .set_execution(|ctx, data| async move { Ok(()) }),
         None,
         None,
         None,
@@ -622,13 +610,12 @@ Modal registration consumes the builder and produces an immutable registered def
 A Modal must be opened as the initial response to an interaction. It is not sent through an ordinary message reply or follow-up.
 
 ```rust
-Button::new(
-    "Edit User",
-    "EditUser",
-    ButtonStyle::Primary,
-    Some("✏️".into()),
-    false,
-    |ctx, data: EditUserData| async move {
+Button::new("EditUser")
+    .set_label("Edit User")
+    .set_style(ButtonStyle::Primary)
+    .set_emoji(Some("✏️".into()))
+    .set_disabled(false)
+    .set_execution(|ctx, data: EditUserData| async move {
         let modal = ctx.app.modals
             .query("EditUser")?
             .render(&ctx.app, EditUserData {
@@ -639,8 +626,7 @@ Button::new(
         ctx.open_modal(modal).await?;
 
         Ok(())
-    },
-)
+    })
 ```
 
 ### Modal input components
@@ -988,13 +974,12 @@ let page = Page::<UserListData>::new("UserList")
             .collect())
     })
     .add_button_row((
-        Button::new(
-            "Refresh",
-            "RefreshUsers",
-            ButtonStyle::Secondary,
-            Some("🔄".into()),
-            false,
-            |ctx, data: UserListData| async move {
+        Button::new("RefreshUsers")
+            .set_label("Refresh")
+            .set_style(ButtonStyle::Secondary)
+            .set_emoji(Some("🔄".into()))
+            .set_disabled(false)
+            .set_execution(|ctx, data: UserListData| async move {
                 let updated = ctx.app.pages
                     .query("UserList")?
                     .render(&ctx.app, (*data).clone())
@@ -1002,19 +987,16 @@ let page = Page::<UserListData>::new("UserList")
 
                 ctx.edit_message(updated).await?;
                 Ok(())
-            },
-        ),
-        Button::new(
-            "More Info",
-            "MoreInfo",
-            ButtonStyle::Secondary,
-            None,
-            false,
-            |ctx, data: UserListData| async move {
+            }),
+        Button::new("MoreInfo")
+            .set_label("More Info")
+            .set_style(ButtonStyle::Secondary)
+            .set_emoji(None)
+            .set_disabled(false)
+            .set_execution(|ctx, data: UserListData| async move {
                 ctx.reply("This is the user directory.").await?;
                 Ok(())
-            },
-        ),
+            }),
         None,
         None,
         None,

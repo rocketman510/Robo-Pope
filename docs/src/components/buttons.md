@@ -4,35 +4,38 @@ Robo-Pope distinguishes between a Button that produces an interaction and a Link
 
 ## Interactive Button
 
-A Button has six constructor arguments, in this order:
+Create a Button with its stable, developer-defined execution ID. The remaining properties start with usable defaults:
 
-1. Label.
-2. Developer-defined execution ID.
-3. ButtonStyle.
-4. Optional emoji, represented by Option<String>.
-5. Disabled state.
-6. Asynchronous execution callback.
+| Property | Default |
+|---|---|
+| Label | `Unimplemented` |
+| Style | `ButtonStyle::Secondary` |
+| Emoji | `None` |
+| Disabled | `false` |
+| Execution | An unimplemented placeholder that returns an error if invoked |
+
+Configure only the properties that need to differ from those defaults:
 
 ~~~rust
-Button::new(
-    "Approve",
-    "approve-request",
-    ButtonStyle::Success,
-    Some("✅".to_owned()),
-    false,
-    |ctx: Ctx<BotDatabase>, data: RequestData| async move {
+Button::new("approve-request")
+    .set_label("Approve")
+    .set_style(ButtonStyle::Success)
+    .set_emoji(Some("✅".to_owned()))
+    .set_disabled(false)
+    .set_execution(|ctx: Ctx<BotDatabase>, data: RequestData| async move {
         ctx.app.db.requests.approve(data.request_id).await?;
         ctx.reply("Request approved.").await?;
         Ok(())
-    },
-)
+    })
 ~~~
 
-ButtonStyle supports Primary, Secondary, Success, and Danger. Label, style, emoji, and disabled state accept static or dynamic values. The execution ID and callback are explicit and are not dynamic display properties.
+The ID is stable across renders and identifies the execution within its containing Page. It is not derived from the visible label, which may change or be dynamic.
 
-The Button builder also exposes set_emoji and set_disabled. These methods replace those properties after construction and accept static or dynamic values.
+The fluent setters can be called in any order. Calling a setter more than once replaces its previous value; the last call wins. `set_label`, `set_style`, `set_emoji`, and `set_disabled` accept either static values or asynchronous dynamic callbacks through the existing `IntoValue` interface.
 
-The callback receives Ctx<D> and the restored Page data T. It returns a future whose output is anyhow::Result<()>.
+`set_execution` replaces the default placeholder execution. The execution ID remains the ID supplied to `Button::new`. A Button whose execution has not been configured returns an error identifying its ID when invoked; interaction response and diagnostic handling are outside the Button definition.
+
+ButtonStyle supports Primary, Secondary, Success, and Danger. The execution callback receives `Ctx<D>` and the restored Page data `T`. It returns a future whose output is `anyhow::Result<()>`.
 
 ## LinkButton
 
@@ -55,8 +58,14 @@ Page::add_button_row accepts a tuple with exactly five positions. Every position
 
 ~~~rust
 .add_button_row((
-    approve_button,
-    reject_button,
+    Button::new("approve-request")
+        .set_label("Approve")
+        .set_style(ButtonStyle::Success)
+        .set_execution(|ctx, data| async move {
+            ctx.app.db.requests.approve(data.request_id).await?;
+            Ok(())
+        }),
+    LinkButton::new("Docs", "https://example.com", None, false),
     None,
     None,
     None,
