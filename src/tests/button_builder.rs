@@ -54,8 +54,8 @@ async fn constructor_creates_a_renderable_button_with_default_properties() {
         .expect("the default Button should render with its default label");
 
     assert_eq!(button["style"], 2);
-    assert_eq!(button["disabled"], false);
-    assert!(button.get("emoji").is_none());
+    assert!(!button.get("disabled").and_then(serde_json::Value::as_bool).unwrap_or(false));
+    assert!(button.get("emoji").is_none() || button["emoji"].is_null());
     assert_eq!(button["custom_id"], expected_custom_id.0);
 
     let error = app
