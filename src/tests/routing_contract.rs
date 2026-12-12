@@ -21,14 +21,12 @@ async fn stored_data_that_cannot_be_deserialized_returns_a_routing_error() {
     let app = app();
     Page::<TestData>::new("bad-stored-data")
         .add_button_row((
-            Button::new(
-                "Open",
-                "open",
-                ButtonStyle::Primary,
-                None,
-                false,
-                |_ctx, _data: TestData| async move { Ok(()) },
-            ),
+            Button::new("open")
+                .set_label("Open")
+                .set_style(ButtonStyle::Primary)
+                .set_emoji(None)
+                .set_disabled(false)
+                .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
             None,
             None,
             None,

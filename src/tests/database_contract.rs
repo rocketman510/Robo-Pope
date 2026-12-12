@@ -96,13 +96,12 @@ async fn dynamic_property_and_execution_callbacks_read_named_host_database_field
             },
         )
         .add_button_row((
-            Button::new(
-                "Open users",
-                "open-users",
-                ButtonStyle::Primary,
-                None,
-                false,
-                move |ctx: crate::app::Ctx<std::sync::Arc<HostDatabase>>, _data: TestData| {
+            Button::new("open-users")
+                .set_label("Open users")
+                .set_style(ButtonStyle::Primary)
+                .set_emoji(None)
+                .set_disabled(false)
+                .set_execution(move |ctx: crate::app::Ctx<std::sync::Arc<HostDatabase>>, _data: TestData| {
                     let observed = execution_flag.clone();
                     async move {
                         observed.store(
@@ -111,8 +110,7 @@ async fn dynamic_property_and_execution_callbacks_read_named_host_database_field
                         );
                         Ok(())
                     }
-                },
-            ),
+                }),
             None,
             None,
             None,

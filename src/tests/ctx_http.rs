@@ -257,13 +257,12 @@ async fn button_callback_queries_renders_and_opens_a_registered_modal() {
 
     let page = Page::<TestData>::new("ctx-modal-flow-page")
         .add_button_row((
-            Button::new(
-                "Open modal",
-                "open-modal",
-                ButtonStyle::Primary,
-                None,
-                false,
-                |ctx, data: TestData| async move {
+            Button::new("open-modal")
+                .set_label("Open modal")
+                .set_style(ButtonStyle::Primary)
+                .set_emoji(None)
+                .set_disabled(false)
+                .set_execution(|ctx, data: TestData| async move {
                     let modal = ctx
                         .app
                         .modals
@@ -272,8 +271,7 @@ async fn button_callback_queries_renders_and_opens_a_registered_modal() {
                         .await?;
                     ctx.open_modal(modal).await?;
                     Ok(())
-                },
-            ),
+                }),
             None,
             None,
             None,

@@ -151,14 +151,12 @@ fn registration_rejects_a_static_button_label_over_eighty_characters() {
     // Page API §13: Discord Button labels are limited to 80 characters.
     // Page API §12: a static violation is rejected during registration.
     let app = app();
-    let page = Page::<()>::new("static-button-label-too-long").add_button(Button::new(
-        "x".repeat(81),
-        "open",
-        ButtonStyle::Primary,
-        None,
-        false,
-        |_ctx, _data: ()| async move { Ok(()) },
-    ));
+    let page = Page::<()>::new("static-button-label-too-long").add_button(Button::new("open")
+        .set_label("x".repeat(81))
+        .set_style(ButtonStyle::Primary)
+        .set_emoji(None)
+        .set_disabled(false)
+        .set_execution(|_ctx, _data: ()| async move { Ok(()) }));
 
     assert!(page.register(&app).is_err());
 }
@@ -168,16 +166,14 @@ async fn rendering_rejects_a_dynamic_button_label_over_eighty_characters() {
     // Page API §§2, 12, and 13: validate a dynamic property after resolution.
     let app = app();
     let page = Page::<()>::new("dynamic-button-label-too-long")
-        .add_button(Button::new(
-            |_ctx: crate::app::RenderCtx<std::sync::Arc<()>>, _data: std::sync::Arc<()>| async move {
+        .add_button(Button::new("open")
+            .set_label(|_ctx: crate::app::RenderCtx<std::sync::Arc<()>>, _data: std::sync::Arc<()>| async move {
                 Ok("x".repeat(81))
-            },
-            "open",
-            ButtonStyle::Primary,
-            None,
-            false,
-            |_ctx, _data: ()| async move { Ok(()) },
-        ))
+            })
+            .set_style(ButtonStyle::Primary)
+            .set_emoji(None)
+            .set_disabled(false)
+            .set_execution(|_ctx, _data: ()| async move { Ok(()) }))
         .register(&app)
         .unwrap();
 

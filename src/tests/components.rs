@@ -31,14 +31,12 @@ fn section_accepts_a_thumbnail_as_its_single_accessory() {
 fn button_row_accepts_direct_buttons_and_none_slots() {
     // FIRST: a Button is passed directly, while None denotes an empty fixed slot.
     let page = Page::<TestData>::new("button-row").add_button_row((
-        Button::new(
-            "Open",
-            "open",
-            ButtonStyle::Primary,
-            Some("🔎".into()),
-            false,
-            |_ctx, _data: TestData| async move { Ok(()) },
-        ),
+        Button::new("open")
+            .set_label("Open")
+            .set_style(ButtonStyle::Primary)
+            .set_emoji(Some("🔎".into()))
+            .set_disabled(false)
+            .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
         LinkButton::new("Docs", "https://example.test/docs", Some("🌐".into()), true),
         None,
         None,
@@ -77,14 +75,12 @@ fn container_preserves_the_declared_order_of_mixed_children() {
 fn container_composes_button_rows_with_direct_slots() {
     // FIRST: Container exposes the same Button-row composition style as Page.
     let container = Container::<TestData>::new().add_button_row((
-        Button::new(
-            "Open",
-            "container-open",
-            ButtonStyle::Primary,
-            None,
-            false,
-            |_ctx, _data: TestData| async move { Ok(()) },
-        ),
+        Button::new("container-open")
+            .set_label("Open")
+            .set_style(ButtonStyle::Primary)
+            .set_emoji(None)
+            .set_disabled(false)
+            .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
         None,
         None,
         None,
@@ -126,18 +122,16 @@ fn media_gallery_supports_replacement_and_incremental_addition() {
 #[test]
 fn button_callback_receives_page_data_and_app_linked_context() {
     // First-principles check: this verifies the callback shape developers actually use.
-    let button = Button::<TestData>::new(
-        "Open",
-        "open-user",
-        ButtonStyle::Primary,
-        Some("👤".into()),
-        true,
-        |ctx, data| async move {
+    let button = Button::<TestData>::new("open-user")
+        .set_label("Open")
+        .set_style(ButtonStyle::Primary)
+        .set_emoji(Some("👤".into()))
+        .set_disabled(true)
+        .set_execution(|ctx, data| async move {
             let _db = ctx.app.db.clone();
             let _label = data.label;
             Ok(())
-        },
-    );
+        });
     assert_eq!(button.id, "open-user");
     assert!(matches!(button.emoji, crate::page::Value::Static(Some(_))));
     assert!(matches!(button.disabled, crate::page::Value::Static(true)));

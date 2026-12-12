@@ -331,14 +331,12 @@ async fn public_page_api_renders_dynamic_values_frames_and_components_and_persis
                 .add_text("Container children preserve order."),
         )
         .add_button_row((
-            Button::new(
-                "Refresh",
-                "refresh",
-                ButtonStyle::Primary,
-                None,
-                false,
-                |_ctx: Ctx<DemoDatabase>, _data: DemoData| async move { Ok(()) },
-            ),
+            Button::new("refresh")
+                .set_label("Refresh")
+                .set_style(ButtonStyle::Primary)
+                .set_emoji(None)
+                .set_disabled(false)
+                .set_execution(|_ctx: Ctx<DemoDatabase>, _data: DemoData| async move { Ok(()) }),
             None,
             None,
             None,
@@ -451,13 +449,12 @@ async fn button_dispatch_restores_page_data_updates_typed_database_and_edits_the
             },
         )
         .add_button_row((
-            Button::new(
-                "Refresh",
-                "refresh",
-                ButtonStyle::Primary,
-                None,
-                false,
-                |ctx: Ctx<DemoDatabase>, data: DemoData| async move {
+            Button::new("refresh")
+                .set_label("Refresh")
+                .set_style(ButtonStyle::Primary)
+                .set_emoji(None)
+                .set_disabled(false)
+                .set_execution(|ctx: Ctx<DemoDatabase>, data: DemoData| async move {
                     assert_eq!(
                         data,
                         demo_data(),
@@ -473,8 +470,7 @@ async fn button_dispatch_restores_page_data_updates_typed_database_and_edits_the
                         .await?;
                     ctx.edit_message(updated).await?;
                     Ok(())
-                },
-            ),
+                }),
             None,
             None,
             None,
@@ -561,13 +557,12 @@ async fn button_callback_queries_renders_and_opens_a_registered_modal() {
     let page = app
         .page::<DemoData>("integration-open-modal")
         .add_button_row((
-            Button::new(
-                "Open form",
-                "open-form",
-                ButtonStyle::Primary,
-                None,
-                false,
-                |ctx: Ctx<DemoDatabase>, data: DemoData| async move {
+            Button::new("open-form")
+                .set_label("Open form")
+                .set_style(ButtonStyle::Primary)
+                .set_emoji(None)
+                .set_disabled(false)
+                .set_execution(|ctx: Ctx<DemoDatabase>, data: DemoData| async move {
                     let modal = ctx
                         .app
                         .modals
@@ -576,8 +571,7 @@ async fn button_callback_queries_renders_and_opens_a_registered_modal() {
                         .await?;
                     ctx.open_modal(modal).await?;
                     Ok(())
-                },
-            ),
+                }),
             None,
             None,
             None,
@@ -681,21 +675,19 @@ async fn frame_generated_button_is_registered_and_dispatched_by_its_page_executi
             async move {
                 Ok(vec![
                     Element::text("Dynamically generated controls"),
-                    Element::button(Button::new(
-                        "Frame action",
-                        "frame-action",
-                        ButtonStyle::Secondary,
-                        None,
-                        false,
-                        move |_ctx: Ctx<DemoDatabase>, data: DemoData| {
+                    Element::button(Button::new("frame-action")
+                        .set_label("Frame action")
+                        .set_style(ButtonStyle::Secondary)
+                        .set_emoji(None)
+                        .set_disabled(false)
+                        .set_execution(move |_ctx: Ctx<DemoDatabase>, data: DemoData| {
                             let calls = calls.clone();
                             async move {
                                 assert_eq!(data, demo_data());
                                 calls.fetch_add(1, Ordering::SeqCst);
                                 Ok(())
                             }
-                        },
-                    )),
+                        })),
                 ])
             }
         })
@@ -733,14 +725,12 @@ async fn invalid_resolved_frame_does_not_persist_any_of_its_interaction_routes()
                 let mut elements = Vec::new();
                 for index in 0..21 {
                     let id = format!("overflow-{index}");
-                    elements.push(Element::button(Button::new(
-                        format!("Button {index}"),
-                        id,
-                        ButtonStyle::Primary,
-                        None,
-                        false,
-                        |_ctx: Ctx<DemoDatabase>, _data: DemoData| async move { Ok(()) },
-                    )));
+                    elements.push(Element::button(Button::new(id)
+                        .set_label(format!("Button {index}"))
+                        .set_style(ButtonStyle::Primary)
+                        .set_emoji(None)
+                        .set_disabled(false)
+                        .set_execution(|_ctx: Ctx<DemoDatabase>, _data: DemoData| async move { Ok(()) })));
                 }
                 Ok(elements)
             },

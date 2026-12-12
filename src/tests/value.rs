@@ -120,14 +120,12 @@ async fn fixed_section_slots_accept_direct_async_closures() {
                     None,
                     None,
                 )
-                .set_accessory(crate::page::Button::new(
-                    "Open",
-                    "section-open",
-                    crate::page::ButtonStyle::Primary,
-                    Some("🔍".into()),
-                    false,
-                    |_ctx, _data: TestData| async move { Ok(()) },
-                )),
+                .set_accessory(crate::page::Button::new("section-open")
+                    .set_label("Open")
+                    .set_style(crate::page::ButtonStyle::Primary)
+                    .set_emoji(Some("🔍".into()))
+                    .set_disabled(false)
+                    .set_execution(|_ctx, _data: TestData| async move { Ok(()) })),
         )
         .register(&app)
         .unwrap();
@@ -144,17 +142,15 @@ async fn button_properties_accept_direct_async_closures() {
     let app = app();
     let page = Page::<TestData>::new("direct-button-properties")
         .add_button_row((
-            Button::new(
-                |_ctx: crate::app::RenderCtx<std::sync::Arc<()>>,
+            Button::new("dynamic-button")
+                .set_label(|_ctx: crate::app::RenderCtx<std::sync::Arc<()>>,
                  data: std::sync::Arc<TestData>| async move {
                     Ok(format!("Hello {}", data.label))
-                },
-                "dynamic-button",
-                |_ctx, _data| async move { Ok(ButtonStyle::Success) },
-                |_ctx, _data| async move { Ok(Some("✨".into())) },
-                |_ctx, _data| async move { Ok(true) },
-                |_ctx, _data: TestData| async move { Ok(()) },
-            ),
+                })
+                .set_style(|_ctx, _data| async move { Ok(ButtonStyle::Success) })
+                .set_emoji(|_ctx, _data| async move { Ok(Some("✨".into())) })
+                .set_disabled(|_ctx, _data| async move { Ok(true) })
+                .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
             None,
             None,
             None,

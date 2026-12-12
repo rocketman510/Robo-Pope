@@ -15,14 +15,12 @@ async fn page_registration_indexes_each_developer_callback() {
     let app = app();
     let _page = Page::<TestData>::new("execution-page")
         .add_button_row((
-            Button::new(
-                "Open",
-                "open-profile",
-                ButtonStyle::Primary,
-                None,
-                false,
-                |_ctx, _data: TestData| async move { Ok(()) },
-            ),
+            Button::new("open-profile")
+                .set_label("Open")
+                .set_style(ButtonStyle::Primary)
+                .set_emoji(None)
+                .set_disabled(false)
+                .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
             None,
             None,
             None,
@@ -50,13 +48,12 @@ async fn component_dispatch_restores_page_data_and_invokes_the_registered_callba
     let custom_id = derive_custom_id("execution-dispatch", "go", &serialized).unwrap();
     let page = Page::<TestData>::new("execution-dispatch")
         .add_button_row((
-            Button::new(
-                "Go",
-                "go",
-                ButtonStyle::Primary,
-                Some("➡️".into()),
-                false,
-                move |_ctx, received: TestData| {
+            Button::new("go")
+                .set_label("Go")
+                .set_style(ButtonStyle::Primary)
+                .set_emoji(Some("➡️".into()))
+                .set_disabled(false)
+                .set_execution(move |_ctx, received: TestData| {
                     let flag = flag.clone();
                     async move {
                         assert_eq!(received.label, "restored");
@@ -64,8 +61,7 @@ async fn component_dispatch_restores_page_data_and_invokes_the_registered_callba
                         flag.store(true, Ordering::SeqCst);
                         Ok(())
                     }
-                },
-            ),
+                }),
             None,
             None,
             None,
@@ -133,20 +129,18 @@ async fn gateway_handler_forwards_interaction_create_to_app_dispatch() {
     let custom_id = derive_custom_id("handler-dispatch", "click", &serialized).unwrap();
     let page = Page::<TestData>::new("handler-dispatch")
         .add_button_row((
-            Button::new(
-                "Click",
-                "click",
-                ButtonStyle::Secondary,
-                None,
-                false,
-                move |_ctx, _data: TestData| {
+            Button::new("click")
+                .set_label("Click")
+                .set_style(ButtonStyle::Secondary)
+                .set_emoji(None)
+                .set_disabled(false)
+                .set_execution(move |_ctx, _data: TestData| {
                     let flag = flag.clone();
                     async move {
                         flag.store(true, Ordering::SeqCst);
                         Ok(())
                     }
-                },
-            ),
+                }),
             None,
             None,
             None,

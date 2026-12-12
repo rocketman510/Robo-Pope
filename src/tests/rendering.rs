@@ -168,14 +168,12 @@ async fn page_render_persists_button_execution_identity_and_page_data() {
 
     let page = Page::<TestData>::new("render-persist")
         .add_button_row((
-            Button::new(
-                "Open profile",
-                "open-profile",
-                ButtonStyle::Primary,
-                Some("👤".into()),
-                false,
-                |_ctx, _data: TestData| async move { Ok(()) },
-            ),
+            Button::new("open-profile")
+                .set_label("Open profile")
+                .set_style(ButtonStyle::Primary)
+                .set_emoji(Some("👤".into()))
+                .set_disabled(false)
+                .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
             None,
             None,
             None,
@@ -216,14 +214,12 @@ async fn every_rendered_interactive_component_has_a_custom_id_within_discord_lim
     let app = app();
     let page = Page::<TestData>::new("rendered-custom-id-limits")
         .add_button_row((
-            Button::new(
-                "Row action",
-                "row-action",
-                ButtonStyle::Primary,
-                None,
-                false,
-                |_ctx, _data: TestData| async move { Ok(()) },
-            ),
+            Button::new("row-action")
+                .set_label("Row action")
+                .set_style(ButtonStyle::Primary)
+                .set_emoji(None)
+                .set_disabled(false)
+                .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
             None,
             None,
             None,
@@ -232,14 +228,12 @@ async fn every_rendered_interactive_component_has_a_custom_id_within_discord_lim
         .add_section(
             Section::new()
                 .set_text("Section action", None, None)
-                .set_accessory(Button::new(
-                    "Section action",
-                    "section-action",
-                    ButtonStyle::Secondary,
-                    None,
-                    false,
-                    |_ctx, _data: TestData| async move { Ok(()) },
-                )),
+                .set_accessory(Button::new("section-action")
+                    .set_label("Section action")
+                    .set_style(ButtonStyle::Secondary)
+                    .set_emoji(None)
+                    .set_disabled(false)
+                    .set_execution(|_ctx, _data: TestData| async move { Ok(()) })),
         )
         .add_selection_menu(StringSelect::new(
             "Choose",
@@ -279,14 +273,12 @@ async fn link_buttons_render_without_routing_records() {
 
     let page = Page::<TestData>::new("link-and-callback")
         .add_button_row((
-            Button::new(
-                "Refresh",
-                "refresh",
-                ButtonStyle::Secondary,
-                None,
-                false,
-                |_ctx, _data: TestData| async move { Ok(()) },
-            ),
+            Button::new("refresh")
+                .set_label("Refresh")
+                .set_style(ButtonStyle::Secondary)
+                .set_emoji(None)
+                .set_disabled(false)
+                .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
             LinkButton::new(
                 "Documentation",
                 "https://example.test/docs",
@@ -434,22 +426,18 @@ async fn modal_render_persists_modal_data_and_returns_a_modal_response() {
 fn page_registration_rejects_duplicate_execution_ids() {
     let app = app();
     let page = Page::<TestData>::new("duplicate-executions").add_button_row((
-        Button::new(
-            "First",
-            "duplicate",
-            ButtonStyle::Primary,
-            None,
-            false,
-            |_ctx, _data: TestData| async move { Ok(()) },
-        ),
-        Button::new(
-            "Second",
-            "duplicate",
-            ButtonStyle::Secondary,
-            Some("⚠️".into()),
-            false,
-            |_ctx, _data: TestData| async move { Ok(()) },
-        ),
+        Button::new("duplicate")
+            .set_label("First")
+            .set_style(ButtonStyle::Primary)
+            .set_emoji(None)
+            .set_disabled(false)
+            .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
+        Button::new("duplicate")
+            .set_label("Second")
+            .set_style(ButtonStyle::Secondary)
+            .set_emoji(Some("⚠️".into()))
+            .set_disabled(false)
+            .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
         None,
         None,
         None,

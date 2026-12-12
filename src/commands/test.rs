@@ -69,13 +69,12 @@ pub(crate) fn register_demo_page(app: &App<DemoDatabase>) -> anyhow::Result<()> 
                 .add_text("Container children retain their declared order."),
         )
         .add_button_row((
-            Button::new(
-                "Refresh stats",
-                "demo-refresh",
-                ButtonStyle::Primary,
-                None,
-                false,
-                |ctx: Ctx<DemoDatabase>, data: DemoData| async move {
+            Button::new("demo-refresh")
+                .set_label("Refresh stats")
+                .set_style(ButtonStyle::Primary)
+                .set_emoji(None)
+                .set_disabled(false)
+                .set_execution(|ctx: Ctx<DemoDatabase>, data: DemoData| async move {
                     ctx.app.db.button_clicks.fetch_add(1, Ordering::Relaxed);
 
                     let updated = ctx
@@ -87,15 +86,13 @@ pub(crate) fn register_demo_page(app: &App<DemoDatabase>) -> anyhow::Result<()> 
 
                     ctx.edit_message(updated).await?;
                     Ok(())
-                },
-            ),
-            Button::new(
-                "Open demo form",
-                "demo-open-form",
-                ButtonStyle::Secondary,
-                None,
-                false,
-                |ctx, data: DemoData| async move {
+                }),
+            Button::new("demo-open-form")
+                .set_label("Open demo form")
+                .set_style(ButtonStyle::Secondary)
+                .set_emoji(None)
+                .set_disabled(false)
+                .set_execution(|ctx, data: DemoData| async move {
                     let modal = ctx
                         .app
                         .modals
@@ -105,8 +102,7 @@ pub(crate) fn register_demo_page(app: &App<DemoDatabase>) -> anyhow::Result<()> 
 
                     ctx.open_modal(modal).await?;
                     Ok(())
-                },
-            ),
+                }),
             None,
             None,
             None,
