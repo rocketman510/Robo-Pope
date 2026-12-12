@@ -55,9 +55,7 @@ impl<T, D> Button<T, D> {
             disabled: Value::Static(false),
             execution: Execution::new(id, move |_ctx, _data| {
                 let id = placeholder_id.clone();
-                async move {
-                    anyhow::bail!("Button '{id}' has no execution configured")
-                }
+                async move { anyhow::bail!("Button '{id}' has no execution configured") }
             }),
         }
     }

@@ -8,10 +8,7 @@ use crate::app::executions::ExecutionKey;
 use crate::app::store::derive_custom_id;
 use crate::page::{Button, ButtonStyle, Page};
 
-fn find_button<'a>(
-    value: &'a serde_json::Value,
-    label: &str,
-) -> Option<&'a serde_json::Value> {
+fn find_button<'a>(value: &'a serde_json::Value, label: &str) -> Option<&'a serde_json::Value> {
     match value {
         serde_json::Value::Object(object) => {
             if object.get("label").and_then(serde_json::Value::as_str) == Some(label)
@@ -22,9 +19,7 @@ fn find_button<'a>(
                 object.values().find_map(|child| find_button(child, label))
             }
         }
-        serde_json::Value::Array(items) => {
-            items.iter().find_map(|child| find_button(child, label))
-        }
+        serde_json::Value::Array(items) => items.iter().find_map(|child| find_button(child, label)),
         _ => None,
     }
 }
@@ -35,8 +30,7 @@ async fn constructor_creates_a_renderable_button_with_default_properties() {
     let app = app();
     let data = TestData::default();
     let serialized = serde_json::to_vec(&data).unwrap();
-    let expected_custom_id =
-        derive_custom_id("button-defaults", "refresh", &serialized).unwrap();
+    let expected_custom_id = derive_custom_id("button-defaults", "refresh", &serialized).unwrap();
 
     let page = Page::<TestData>::new("button-defaults")
         .add_button_row((Button::new("refresh"), None, None, None, None))
@@ -54,7 +48,12 @@ async fn constructor_creates_a_renderable_button_with_default_properties() {
         .expect("the default Button should render with its default label");
 
     assert_eq!(button["style"], 2);
-    assert!(!button.get("disabled").and_then(serde_json::Value::as_bool).unwrap_or(false));
+    assert!(
+        !button
+            .get("disabled")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false)
+    );
     assert!(button.get("emoji").is_none() || button["emoji"].is_null());
     assert_eq!(button["custom_id"], expected_custom_id.0);
 
@@ -91,10 +90,7 @@ fn fluent_setters_replace_defaults_and_the_last_call_wins() {
         &button.style,
         crate::page::Value::Static(ButtonStyle::Primary)
     ));
-    assert!(matches!(
-        &button.emoji,
-        crate::page::Value::Static(None)
-    ));
+    assert!(matches!(&button.emoji, crate::page::Value::Static(None)));
     assert!(matches!(
         &button.disabled,
         crate::page::Value::Static(false)
@@ -105,25 +101,28 @@ fn fluent_setters_replace_defaults_and_the_last_call_wins() {
 async fn all_display_setters_accept_dynamic_values() {
     // FIRST: all four presentation properties resolve through IntoValue at render time.
     let app = app();
-    let page = Page::<TestData>::new("dynamic-button-properties")
-        .add_button_row((
-            Button::new("dynamic")
-                .set_label(
-                    |_ctx: crate::app::RenderCtx<std::sync::Arc<()>>,
-                     data: Arc<TestData>| async move {
-                        Ok(format!("Hello {}", data.label))
-                    },
-                )
-                .set_style(|_ctx, _data| async move { Ok(ButtonStyle::Success) })
-                .set_emoji(|_ctx, _data| async move { Ok(Some("✨".to_owned())) })
-                .set_disabled(|_ctx, _data| async move { Ok(true) }),
-            None,
-            None,
-            None,
-            None,
-        ))
-        .register(&app)
-        .unwrap();
+    let page =
+        Page::<TestData>::new("dynamic-button-properties")
+            .add_button_row(
+                (
+                    Button::new("dynamic")
+                        .set_label(
+                            |_ctx: crate::app::RenderCtx<std::sync::Arc<()>>,
+                             data: Arc<TestData>| async move {
+                                Ok(format!("Hello {}", data.label))
+                            },
+                        )
+                        .set_style(|_ctx, _data| async move { Ok(ButtonStyle::Success) })
+                        .set_emoji(|_ctx, _data| async move { Ok(Some("✨".to_owned())) })
+                        .set_disabled(|_ctx, _data| async move { Ok(true) }),
+                    None,
+                    None,
+                    None,
+                    None,
+                ),
+            )
+            .register(&app)
+            .unwrap();
 
     let rendered = page.render(&app, TestData::default()).await.unwrap();
     let json = serde_json::to_value(rendered.into_components()).unwrap();

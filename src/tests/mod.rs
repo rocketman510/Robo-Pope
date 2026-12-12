@@ -1,6 +1,6 @@
 mod app;
-mod button_builder;
 mod builder;
+mod button_builder;
 mod command_api;
 mod components;
 mod ctx_http;

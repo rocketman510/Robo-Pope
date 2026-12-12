@@ -101,16 +101,18 @@ async fn dynamic_property_and_execution_callbacks_read_named_host_database_field
                 .set_style(ButtonStyle::Primary)
                 .set_emoji(None)
                 .set_disabled(false)
-                .set_execution(move |ctx: crate::app::Ctx<std::sync::Arc<HostDatabase>>, _data: TestData| {
-                    let observed = execution_flag.clone();
-                    async move {
-                        observed.store(
-                            ctx.app.db.messages.as_ref() == "message repository",
-                            Ordering::SeqCst,
-                        );
-                        Ok(())
-                    }
-                }),
+                .set_execution(
+                    move |ctx: crate::app::Ctx<std::sync::Arc<HostDatabase>>, _data: TestData| {
+                        let observed = execution_flag.clone();
+                        async move {
+                            observed.store(
+                                ctx.app.db.messages.as_ref() == "message repository",
+                                Ordering::SeqCst,
+                            );
+                            Ok(())
+                        }
+                    },
+                ),
             None,
             None,
             None,

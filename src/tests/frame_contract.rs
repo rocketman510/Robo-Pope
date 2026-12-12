@@ -18,12 +18,14 @@ async fn frame_interactive_elements_use_their_developer_execution_id() {
 
     let page = Page::<TestData>::new("frame-button")
         .add_frame(|_ctx, _data| async move {
-            Ok(vec![Element::button(Button::new("open-user")
-                .set_label("Open user")
-                .set_style(ButtonStyle::Primary)
-                .set_emoji(Some("👤".into()))
-                .set_disabled(false)
-                .set_execution(|_ctx, _data: TestData| async move { Ok(()) }))])
+            Ok(vec![Element::button(
+                Button::new("open-user")
+                    .set_label("Open user")
+                    .set_style(ButtonStyle::Primary)
+                    .set_emoji(Some("👤".into()))
+                    .set_disabled(false)
+                    .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
+            )])
         })
         .register(&app)
         .unwrap();
@@ -57,12 +59,14 @@ async fn frame_interaction_identity_does_not_depend_on_element_position() {
         .add_frame(move |_ctx, _data| {
             let observed = observed.clone();
             async move {
-                let button = Element::button(Button::new("open-user")
-                    .set_label("Open user")
-                    .set_style(ButtonStyle::Primary)
-                    .set_emoji(None)
-                    .set_disabled(false)
-                    .set_execution(|_ctx, _data: TestData| async move { Ok(()) }));
+                let button = Element::button(
+                    Button::new("open-user")
+                        .set_label("Open user")
+                        .set_style(ButtonStyle::Primary)
+                        .set_emoji(None)
+                        .set_disabled(false)
+                        .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
+                );
                 let text = Element::text("Other content");
                 if observed.fetch_add(1, Ordering::SeqCst) % 2 == 0 {
                     Ok(vec![button, text])
@@ -100,18 +104,22 @@ async fn duplicate_execution_ids_inside_a_frame_are_rejected() {
     let app = app();
     let page = Page::<TestData>::new("frame-duplicate-execution")
         .add_frame(|_ctx, _data| async move {
-            let first = Element::button(Button::new("duplicate")
-                .set_label("First")
-                .set_style(ButtonStyle::Primary)
-                .set_emoji(None)
-                .set_disabled(false)
-                .set_execution(|_ctx, _data: TestData| async move { Ok(()) }));
-            let second = Element::button(Button::new("duplicate")
-                .set_label("Second")
-                .set_style(ButtonStyle::Secondary)
-                .set_emoji(Some("⚠️".into()))
-                .set_disabled(false)
-                .set_execution(|_ctx, _data: TestData| async move { Ok(()) }));
+            let first = Element::button(
+                Button::new("duplicate")
+                    .set_label("First")
+                    .set_style(ButtonStyle::Primary)
+                    .set_emoji(None)
+                    .set_disabled(false)
+                    .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
+            );
+            let second = Element::button(
+                Button::new("duplicate")
+                    .set_label("Second")
+                    .set_style(ButtonStyle::Secondary)
+                    .set_emoji(Some("⚠️".into()))
+                    .set_disabled(false)
+                    .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
+            );
             Ok(vec![first, second])
         })
         .register(&app)

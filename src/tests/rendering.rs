@@ -228,12 +228,14 @@ async fn every_rendered_interactive_component_has_a_custom_id_within_discord_lim
         .add_section(
             Section::new()
                 .set_text("Section action", None, None)
-                .set_accessory(Button::new("section-action")
-                    .set_label("Section action")
-                    .set_style(ButtonStyle::Secondary)
-                    .set_emoji(None)
-                    .set_disabled(false)
-                    .set_execution(|_ctx, _data: TestData| async move { Ok(()) })),
+                .set_accessory(
+                    Button::new("section-action")
+                        .set_label("Section action")
+                        .set_style(ButtonStyle::Secondary)
+                        .set_emoji(None)
+                        .set_disabled(false)
+                        .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
+                ),
         )
         .add_selection_menu(StringSelect::new(
             "Choose",
