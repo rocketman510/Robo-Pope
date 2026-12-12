@@ -1,6 +1,6 @@
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicUsize, Ordering},
 };
 
 use super::support::{TestData, app, component_interaction};
@@ -136,24 +136,33 @@ async fn all_display_setters_accept_dynamic_values() {
 }
 
 #[tokio::test]
-async fn set_execution_replaces_the_default_placeholder() {
-    // FIRST: the custom execution runs under the stable ID supplied to Button::new.
+async fn set_execution_replaces_the_default_and_previous_execution() {
+    // FIRST: the latest execution setter replaces both the placeholder and an earlier callback.
     let app = app();
-    let called = Arc::new(AtomicBool::new(false));
-    let observed = called.clone();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let first_calls = calls.clone();
+    let last_calls = calls.clone();
     let data = TestData::default();
     let serialized = serde_json::to_vec(&data).unwrap();
     let custom_id = derive_custom_id("replace-button-execution", "refresh", &serialized).unwrap();
 
     let page = Page::<TestData>::new("replace-button-execution")
         .add_button_row((
-            Button::new("refresh").set_execution(move |_ctx, _data: TestData| {
-                let observed = observed.clone();
-                async move {
-                    observed.store(true, Ordering::SeqCst);
-                    Ok(())
-                }
-            }),
+            Button::new("refresh")
+                .set_execution(move |_ctx, _data: TestData| {
+                    let calls = first_calls.clone();
+                    async move {
+                        calls.fetch_add(1, Ordering::SeqCst);
+                        Ok(())
+                    }
+                })
+                .set_execution(move |_ctx, _data: TestData| {
+                    let calls = last_calls.clone();
+                    async move {
+                        calls.fetch_add(10, Ordering::SeqCst);
+                        Ok(())
+                    }
+                }),
             None,
             None,
             None,
@@ -167,5 +176,5 @@ async fn set_execution_replaces_the_default_placeholder() {
         .await
         .unwrap();
 
-    assert!(called.load(Ordering::SeqCst));
+    assert_eq!(calls.load(Ordering::SeqCst), 10);
 }
