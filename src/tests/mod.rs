@@ -1,4 +1,5 @@
 mod app;
+mod button_builder;
 mod builder;
 mod command_api;
 mod components;
