@@ -171,11 +171,6 @@ async fn failing_button_sends_one_diagnostic_and_preserves_the_original_error() 
     let (http, server) = mock_discord(false).await;
     let (app, custom_id) = failing_button_app(http);
 
-    app.dispatch_interaction(component_interaction(&custom_id))
-        .await
-        .unwrap_err()
-        .chain()
-        .collect::<Vec<_>>();
     let error = app
         .dispatch_interaction(component_interaction(&custom_id))
         .await
