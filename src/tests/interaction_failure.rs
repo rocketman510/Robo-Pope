@@ -131,7 +131,9 @@ fn diagnostic_channel_configuration_requires_a_nonzero_numeric_id() {
 
 #[test]
 fn failure_context_owns_only_metadata_and_execution_identity() {
-    let mut payload = serde_json::to_value(component_interaction("test")).unwrap();
+    let serialized = serde_json::to_value(component_interaction("test")).unwrap();
+    let mut payload: serde_json::Value =
+        serde_json::from_str(serialized.as_str().unwrap()).unwrap();
     payload["token"] = serde_json::Value::String("do-not-retain-this-token".into());
     payload["message"]["content"] =
         serde_json::Value::String("do-not-retain-this-message-content".into());
