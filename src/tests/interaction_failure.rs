@@ -1,4 +1,6 @@
-use super::support::{TestData, app_with_http_and_store, component_interaction};
+use super::support::{
+    TestData, app_with_http_and_store, component_interaction, modal_submit_interaction,
+};
 use crate::app::interaction_failure::{
     ERROR_PAGE_ID, InteractionFailureContext, parse_error_channel_id,
 };
@@ -127,6 +129,21 @@ fn diagnostic_channel_configuration_requires_a_nonzero_numeric_id() {
     assert!(parse_error_channel_id("").is_err());
     assert!(parse_error_channel_id("not-a-channel").is_err());
     assert!(parse_error_channel_id("0").is_err());
+}
+
+
+#[test]
+fn failure_context_captures_modal_source_message_when_available() {
+    let serialized = serde_json::to_value(modal_submit_interaction("test")).unwrap();
+    let mut payload: serde_json::Value =
+        serde_json::from_str(serialized.as_str().unwrap()).unwrap();
+    payload["message"] = serde_json::from_str(MESSAGE_JSON).unwrap();
+    let interaction = serde_json::from_value(payload).unwrap();
+
+    let context = InteractionFailureContext::capture(&interaction);
+
+    assert_eq!(context.interaction_kind, "Modal submission");
+    assert_eq!(context.source_message_id.as_deref(), Some("800"));
 }
 
 #[test]
