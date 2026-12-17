@@ -87,7 +87,7 @@ async fn mock_discord(reject: bool) -> (Arc<Http>, tokio::task::JoinHandle<Vec<S
     (http, server)
 }
 
-fn failing_button_app(
+async fn failing_button_app(
     http: Arc<Http>,
 ) -> (crate::app::App<Arc<()>>, String) {
     let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
@@ -104,7 +104,7 @@ fn failing_button_app(
     .unwrap()
     .0;
 
-    Page::<TestData>::new("failing-button-page")
+    let page = Page::<TestData>::new("failing-button-page")
         .add_button(
             Button::new("fail")
                 .set_label("Fail deliberately")
@@ -116,6 +116,7 @@ fn failing_button_app(
         )
         .register(&app)
         .unwrap();
+    page.render(&app, data).await.unwrap();
 
     (app, custom_id)
 }
@@ -169,7 +170,7 @@ async fn app_registers_the_typed_failure_page_once() {
 #[tokio::test]
 async fn failing_button_sends_one_diagnostic_and_preserves_the_original_error() {
     let (http, server) = mock_discord(false).await;
-    let (app, custom_id) = failing_button_app(http);
+    let (app, custom_id) = failing_button_app(http).await;
 
     let error = app
         .dispatch_interaction(component_interaction(&custom_id))
