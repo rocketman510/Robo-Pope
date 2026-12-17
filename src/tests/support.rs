@@ -41,7 +41,12 @@ pub fn ping_interaction() -> serenity::all::Interaction {
         .expect("Ping fixture must deserialize")
 }
 pub fn component_interaction(custom_id: &str) -> serenity::all::Interaction {
-    let payload = format!(
+    serde_json::from_str(&component_interaction_payload(custom_id))
+        .expect("Component interaction fixture must deserialize")
+}
+
+pub fn component_interaction_payload(custom_id: &str) -> String {
+    format!(
         r#"{{
         "type":3,"id":"9001","application_id":"200","token":"component-token",
         "version":1,"app_permissions":"0","locale":"en-US","guild_locale":null,
@@ -58,11 +63,15 @@ pub fn component_interaction(custom_id: &str) -> serenity::all::Interaction {
         }},
         "data":{{"custom_id":"{custom_id}","component_type":2}}
     }}"#
-    );
-    serde_json::from_str(&payload).expect("Component interaction fixture must deserialize")
+    )
 }
 pub fn modal_submit_interaction(custom_id: &str) -> serenity::all::Interaction {
-    let payload = format!(
+    serde_json::from_str(&modal_submit_interaction_payload(custom_id))
+        .expect("Modal submit fixture must deserialize")
+}
+
+pub fn modal_submit_interaction_payload(custom_id: &str) -> String {
+    format!(
         r#"{{
         "type":5,"id":"9002","application_id":"200","token":"modal-token",
         "version":1,"app_permissions":"0","locale":"en-US","guild_locale":null,
@@ -71,6 +80,5 @@ pub fn modal_submit_interaction(custom_id: &str) -> serenity::all::Interaction {
         "user":{{"id":"400","username":"tester","discriminator":"0","global_name":null,"avatar":null}},
         "data":{{"custom_id":"{custom_id}","components":[]}}
     }}"#
-    );
-    serde_json::from_str(&payload).expect("Modal submit fixture must deserialize")
+    )
 }

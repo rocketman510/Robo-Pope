@@ -1,5 +1,6 @@
 use super::support::{
-    TestData, app_with_http_and_store, component_interaction, modal_submit_interaction,
+    TestData, app_with_http_and_store, component_interaction, component_interaction_payload,
+    modal_submit_interaction_payload,
 };
 use crate::app::interaction_failure::{
     ERROR_PAGE_ID, InteractionFailureContext, parse_error_channel_id,
@@ -133,8 +134,8 @@ fn diagnostic_channel_configuration_requires_a_nonzero_numeric_id() {
 
 #[test]
 fn failure_context_captures_modal_source_message_when_available() {
-    let serialized = serde_json::to_string(&modal_submit_interaction("test")).unwrap();
-    let mut payload: serde_json::Value = serde_json::from_str(&serialized).unwrap();
+    let mut payload: serde_json::Value =
+        serde_json::from_str(&modal_submit_interaction_payload("test")).unwrap();
     payload["message"] = serde_json::from_str(MESSAGE_JSON).unwrap();
     let interaction = serde_json::from_str(&serde_json::to_string(&payload).unwrap()).unwrap();
 
@@ -146,8 +147,8 @@ fn failure_context_captures_modal_source_message_when_available() {
 
 #[test]
 fn failure_context_owns_only_metadata_and_execution_identity() {
-    let serialized = serde_json::to_string(&component_interaction("test")).unwrap();
-    let mut payload: serde_json::Value = serde_json::from_str(&serialized).unwrap();
+    let mut payload: serde_json::Value =
+        serde_json::from_str(&component_interaction_payload("test")).unwrap();
     payload["token"] = serde_json::Value::String("do-not-retain-this-token".into());
     payload["message"]["content"] =
         serde_json::Value::String("do-not-retain-this-message-content".into());
