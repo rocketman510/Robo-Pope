@@ -272,6 +272,7 @@ where
             .flags(serenity::all::MessageFlags::IS_COMPONENTS_V2);
 
         channel_id
+            .widen()
             .send_message(&self.http, message)
             .await
             .context("Delivering the interaction failure Page to the configured channel")?;
