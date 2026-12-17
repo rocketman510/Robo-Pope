@@ -12,6 +12,7 @@ on:
     branches:
       - rewrite/rust-red-tests
       - rewrite/rust
+      - refactor/application-structure
   workflow_dispatch:
 
 permissions:
@@ -26,6 +27,8 @@ jobs:
         uses: actions/checkout@v4
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
+      - name: Check Rust formatting
+        run: cargo fmt --all -- --check
       - name: Compile all test targets
         run: cargo test --all-targets --no-run
       - name: Run test suite
