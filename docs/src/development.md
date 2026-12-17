@@ -51,6 +51,12 @@ Cargo runs separate test targets. This project has a library target, a binary ta
 
 A target can report zero tests and still be compiled successfully. For example, src/main.rs normally has no unit tests of its own. Each integration-test file is a separate test target. The final doc-test phase is also separate.
 
+## Interaction failure reporting
+
+The demonstration binary requires ROBO_POPE_ERROR_CHANNEL_ID. Its value is a nonzero numeric Discord channel ID with bot send-message access. App configuration registers one typed failure Page and reports callback failures from command, component, and Modal execution through a shared dispatch boundary.
+
+The report contains only owned interaction metadata and the complete anyhow error chain in an attached text file. A reporting failure is logged separately and does not replace the callback error. The reporter does not acknowledge or respond to the originating interaction.
+
 ## Documentation rules for contributions
 
 When changing a public method:

@@ -32,9 +32,11 @@ The binary in `src/main.rs` is a working showcase of the library.
 ~~~dotenv
 DISCORD_TOKEN=your_bot_token
 DISCORD_GUILD_ID=123456789012345678
+ROBO_POPE_ERROR_CHANNEL_ID=234567890123456789
 ~~~
 
-6. Run the project:
+6. Set ROBO_POPE_ERROR_CHANNEL_ID to the ID of a private Discord channel where the bot can send messages. Startup fails when this setting is missing, malformed, or zero. Interaction callback failures are reported there through a registered Components V2 Page; the complete anyhow error chain is attached as a text file. The report contains interaction identifiers and execution metadata, not interaction tokens or message content.
+7. Run the project:
 
 ~~~sh
 cargo run

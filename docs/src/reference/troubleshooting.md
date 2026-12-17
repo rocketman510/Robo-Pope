@@ -42,6 +42,16 @@ Check each part of the route:
 
 A MemoryStore loses records at process exit. A SQLite or FileStore persists records, but neither persists Rust callback closures. The process must still register the definitions and callbacks.
 
+## The bot fails to start because the diagnostic channel is not configured
+
+The demonstration binary requires ROBO_POPE_ERROR_CHANNEL_ID in the repository's .env file. Set it to the numeric ID of a private channel where the bot can send messages. A missing value, a nonnumeric value, or zero stops startup with a configuration error.
+
+## An interaction callback fails but no diagnostic report arrives
+
+Check that ROBO_POPE_ERROR_CHANNEL_ID identifies a channel the bot can access and send messages to. The App registers a failure Page when this channel is configured. The report includes interaction, user, guild, channel, message, definition, and execution IDs where available. The full anyhow cause chain is attached as interaction-error-chain.txt.
+
+The reporter does not acknowledge or reply to the failed interaction. It attempts delivery separately and logs any lookup, rendering, or send failure without replacing the original callback error. The Gateway handler continues to log the dispatch error as usual. Use the demo's red Trigger test failure Button to exercise this path.
+
 ## The callback runs but the response fails
 
 A Ctx supports one initial acknowledgement. Do not call reply, defer, edit_message, or open_modal more than once for the same interaction.

@@ -103,7 +103,14 @@ pub(crate) fn register_demo_page(app: &App<DemoDatabase>) -> anyhow::Result<()> 
                     ctx.open_modal(modal).await?;
                     Ok(())
                 }),
-            None,
+            Button::new("demo-trigger-failure")
+                .set_label("Trigger test failure")
+                .set_style(ButtonStyle::Danger)
+                .set_emoji(None)
+                .set_disabled(false)
+                .set_execution(|_ctx: Ctx<DemoDatabase>, _data: DemoData| async move {
+                    Err(anyhow::anyhow!("Intentional demo callback failure"))
+                }),
             None,
             None,
         ))
