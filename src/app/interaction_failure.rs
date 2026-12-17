@@ -40,8 +40,14 @@ pub struct InteractionFailureContext {
 impl InteractionFailureContext {
     /// Copies safe interaction metadata without retaining the interaction itself.
     pub fn capture(interaction: &Interaction) -> Self {
-        let (interaction_kind, interaction_id, user_id, channel_id, source_message_id, command_name) =
-            match interaction {
+        let (
+            interaction_kind,
+            interaction_id,
+            user_id,
+            channel_id,
+            source_message_id,
+            command_name,
+        ) = match interaction {
                 Interaction::Command(command) => (
                     "Command".to_owned(),
                     command.id.to_string(),
@@ -157,9 +163,9 @@ pub fn parse_error_channel_id(value: &str) -> anyhow::Result<ChannelId> {
         !value.is_empty(),
         "{ERROR_CHANNEL_ENV} must contain a Discord channel ID"
     );
-    let id = value.parse::<u64>().with_context(|| {
-        format!("{ERROR_CHANNEL_ENV} must be a numeric Discord channel ID")
-    })?;
+    let id = value
+        .parse::<u64>()
+        .with_context(|| format!("{ERROR_CHANNEL_ENV} must be a numeric Discord channel ID"))?;
     anyhow::ensure!(id != 0, "{ERROR_CHANNEL_ENV} must be nonzero");
     Ok(ChannelId::new(id))
 }
@@ -195,14 +201,8 @@ where
     D: Clone + Send + Sync + 'static,
 {
     /// Configures the developer channel and registers the diagnostic Page once.
-    pub fn with_interaction_error_channel(
-        mut self,
-        channel_id: ChannelId,
-    ) -> anyhow::Result<Self> {
-        anyhow::ensure!(
-            channel_id.get() != 0,
-            "{ERROR_CHANNEL_ENV} must be nonzero"
-        );
+    pub fn with_interaction_error_channel(mut self, channel_id: ChannelId) -> anyhow::Result<Self> {
+        anyhow::ensure!(channel_id.get() != 0, "{ERROR_CHANNEL_ENV} must be nonzero");
 
         if self.pages.contains(ERROR_PAGE_ID) {
             self.pages
@@ -231,9 +231,7 @@ where
 
         if let Some(channel_id) = self.interaction_error_channel {
             context.error_chain = format!("{callback_error:#}");
-            if let Err(reporting_error) = self
-                .report_interaction_failure(channel_id, context)
-                .await
+            if let Err(reporting_error) = self.report_interaction_failure(channel_id, context).await
             {
                 eprintln!("Interaction failure reporting failed: {reporting_error:#}");
             }
@@ -255,10 +253,8 @@ where
             .render(self, context.clone())
             .await
             .context("Rendering the interaction failure Page")?;
-        let rendered = rendered.add_attachment(
-            ERROR_CHAIN_FILENAME,
-            context.error_chain.into_bytes(),
-        );
+        let rendered =
+            rendered.add_attachment(ERROR_CHAIN_FILENAME, context.error_chain.into_bytes());
         let (components, attachments) = rendered.into_parts();
         let files: Vec<CreateAttachment<'static>> = attachments
             .into_iter()

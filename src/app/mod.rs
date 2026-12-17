@@ -91,7 +91,8 @@ impl<D> App<D> {
             audit_store: None,
             http,
             interaction_error_channel: None,
-            router: InteractionRouter::default(),            executions: ExecutionRegistry::default(),
+            router: InteractionRouter::default(),
+            executions: ExecutionRegistry::default(),
             definition_ids: Arc::new(Mutex::new(HashSet::new())),
         }
     }

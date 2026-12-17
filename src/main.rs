@@ -110,8 +110,7 @@ async fn main() -> anyhow::Result<()> {
 
     let token = Token::from_env("DISCORD_TOKEN")
         .context("Could not load a valid DISCORD_TOKEN from .env")?;
-    let error_channel_id =
-        robo_pope::app::interaction_failure::error_channel_id_from_env()?;
+    let error_channel_id = robo_pope::app::interaction_failure::error_channel_id_from_env()?;
 
     let http = Arc::new(Http::new(token.clone()));
 

@@ -62,7 +62,10 @@ async fn mock_discord(reject: bool) -> (Arc<Http>, tokio::task::JoinHandle<Vec<S
             };
             requests.push(read_request(&mut stream).await);
             let (status, body) = if reject {
-                ("500 Internal Server Error", r#"{"message":"diagnostic delivery failed","code":500}"#)
+                (
+                    "500 Internal Server Error",
+                    r#"{"message":"diagnostic delivery failed","code":500}"#,
+                )
             } else {
                 ("200 OK", MESSAGE_JSON)
             };
@@ -87,9 +90,7 @@ async fn mock_discord(reject: bool) -> (Arc<Http>, tokio::task::JoinHandle<Vec<S
     (http, server)
 }
 
-async fn failing_button_app(
-    http: Arc<Http>,
-) -> (crate::app::App<Arc<()>>, String) {
+async fn failing_button_app(http: Arc<Http>) -> (crate::app::App<Arc<()>>, String) {
     let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
     let app = app_with_http_and_store(http, store)
         .with_interaction_error_channel(ChannelId::new(700))
@@ -110,8 +111,7 @@ async fn failing_button_app(
                 .set_label("Fail deliberately")
                 .set_style(ButtonStyle::Danger)
                 .set_execution(|_ctx, _data: TestData| async move {
-                    Err(anyhow::anyhow!("root callback failure")
-                        .context("button callback context"))
+                    Err(anyhow::anyhow!("root callback failure").context("button callback context"))
                 }),
         )
         .register(&app)
@@ -137,8 +137,8 @@ fn failure_context_owns_only_metadata_and_execution_identity() {
         serde_json::Value::String("do-not-retain-this-message-content".into());
     let interaction = serde_json::from_value(payload).unwrap();
 
-    let context = InteractionFailureContext::capture(&interaction)
-        .with_execution("demo-page", "refresh");
+    let context =
+        InteractionFailureContext::capture(&interaction).with_execution("demo-page", "refresh");
 
     assert_eq!(context.interaction_kind, "Button");
     assert_eq!(context.interaction_id, "9001");
@@ -181,7 +181,11 @@ async fn failing_button_sends_one_diagnostic_and_preserves_the_original_error() 
     assert!(chain.contains("root callback failure"));
 
     let requests = server.await.unwrap();
-    assert_eq!(requests.len(), 1, "one callback failure must send one report");
+    assert_eq!(
+        requests.len(),
+        1,
+        "one callback failure must send one report"
+    );
     let request = &requests[0];
     assert!(request.starts_with("POST /api/v10/channels/700/messages "));
     assert!(request.contains("Button"));

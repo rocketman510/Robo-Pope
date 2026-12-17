@@ -117,10 +117,9 @@ impl InteractionRouter {
             Some(value) => InteractionPayload::Selection(value.clone()),
             None => InteractionPayload::None,
         };
-        let failure_context = crate::app::interaction_failure::InteractionFailureContext::capture(
-            &interaction,
-        )
-        .with_execution(&record.definition_id, &record.execution_id);
+        let failure_context =
+            crate::app::interaction_failure::InteractionFailureContext::capture(&interaction)
+                .with_execution(&record.definition_id, &record.execution_id);
         let ctx = Ctx::new(app.clone(), Arc::new(interaction), selection);
         let result = callback(ctx, data, payload).await;
         if frame_dispatch {
@@ -131,7 +130,9 @@ impl InteractionRouter {
                 if result.is_ok() {
                     return Err(cleanup_error);
                 }
-                eprintln!("Frame execution cleanup failed after callback failure: {cleanup_error:#}");
+                eprintln!(
+                    "Frame execution cleanup failed after callback failure: {cleanup_error:#}"
+                );
             }
         }
         app.handle_interaction_result(failure_context, result).await
