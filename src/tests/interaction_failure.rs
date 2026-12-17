@@ -193,7 +193,7 @@ async fn failing_button_sends_one_diagnostic_and_preserves_the_original_error() 
 #[tokio::test]
 async fn diagnostic_delivery_failure_does_not_replace_the_callback_error() {
     let (http, server) = mock_discord(true).await;
-    let (app, custom_id) = failing_button_app(http);
+    let (app, custom_id) = failing_button_app(http).await;
 
     let error = app
         .dispatch_interaction(component_interaction(&custom_id))
