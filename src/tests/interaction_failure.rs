@@ -194,7 +194,6 @@ async fn failing_button_sends_one_diagnostic_and_preserves_the_original_error() 
     assert!(!request.contains("/interactions/9001/"));
 }
 
-
 #[tokio::test]
 async fn successful_button_execution_does_not_send_a_diagnostic() {
     let (http, server) = mock_discord(false).await;

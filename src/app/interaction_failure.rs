@@ -48,54 +48,54 @@ impl InteractionFailureContext {
             source_message_id,
             command_name,
         ) = match interaction {
-                Interaction::Command(command) => (
-                    "Command".to_owned(),
-                    command.id.to_string(),
-                    Some(command.user.id.to_string()),
-                    Some(command.channel_id.to_string()),
-                    match command.data.target() {
-                        Some(ResolvedTarget::Message(message)) => Some(message.id.to_string()),
-                        _ => None,
-                    },
-                    Some(command.data.name.to_string()),
-                ),
-                Interaction::Autocomplete(command) => (
-                    "Autocomplete".to_owned(),
-                    command.id.to_string(),
-                    Some(command.user.id.to_string()),
-                    Some(command.channel_id.to_string()),
-                    None,
-                    Some(command.data.name.to_string()),
-                ),
-                Interaction::Component(component) => (
-                    match &component.data.kind {
-                        ComponentInteractionDataKind::Button => "Button",
-                        _ => "Select menu",
-                    }
-                    .to_owned(),
-                    component.id.to_string(),
-                    Some(component.user.id.to_string()),
-                    Some(component.channel_id.to_string()),
-                    Some(component.message.id.to_string()),
-                    None,
-                ),
-                Interaction::Modal(modal) => (
-                    "Modal submission".to_owned(),
-                    modal.id.to_string(),
-                    Some(modal.user.id.to_string()),
-                    Some(modal.channel_id.to_string()),
-                    None,
-                    None,
-                ),
-                _ => (
-                    "Other interaction".to_owned(),
-                    String::new(),
-                    None,
-                    None,
-                    None,
-                    None,
-                ),
-            };
+            Interaction::Command(command) => (
+                "Command".to_owned(),
+                command.id.to_string(),
+                Some(command.user.id.to_string()),
+                Some(command.channel_id.to_string()),
+                match command.data.target() {
+                    Some(ResolvedTarget::Message(message)) => Some(message.id.to_string()),
+                    _ => None,
+                },
+                Some(command.data.name.to_string()),
+            ),
+            Interaction::Autocomplete(command) => (
+                "Autocomplete".to_owned(),
+                command.id.to_string(),
+                Some(command.user.id.to_string()),
+                Some(command.channel_id.to_string()),
+                None,
+                Some(command.data.name.to_string()),
+            ),
+            Interaction::Component(component) => (
+                match &component.data.kind {
+                    ComponentInteractionDataKind::Button => "Button",
+                    _ => "Select menu",
+                }
+                .to_owned(),
+                component.id.to_string(),
+                Some(component.user.id.to_string()),
+                Some(component.channel_id.to_string()),
+                Some(component.message.id.to_string()),
+                None,
+            ),
+            Interaction::Modal(modal) => (
+                "Modal submission".to_owned(),
+                modal.id.to_string(),
+                Some(modal.user.id.to_string()),
+                Some(modal.channel_id.to_string()),
+                None,
+                None,
+            ),
+            _ => (
+                "Other interaction".to_owned(),
+                String::new(),
+                None,
+                None,
+                None,
+                None,
+            ),
+        };
 
         Self {
             interaction_kind,

@@ -172,10 +172,9 @@ impl InteractionRouter {
 
         let submission = extract_modal_submission(modal)?;
         let payload = InteractionPayload::Modal(submission);
-        let failure_context = crate::app::interaction_failure::InteractionFailureContext::capture(
-            &interaction,
-        )
-        .with_execution(&record.definition_id, &record.execution_id);
+        let failure_context =
+            crate::app::interaction_failure::InteractionFailureContext::capture(&interaction)
+                .with_execution(&record.definition_id, &record.execution_id);
         let ctx = Ctx::new(app.clone(), Arc::new(interaction), None);
         let result = callback(ctx, data, payload).await;
         app.handle_interaction_result(failure_context, result).await
