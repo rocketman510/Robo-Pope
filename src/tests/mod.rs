@@ -10,6 +10,7 @@ mod execution_wiring;
 mod frame;
 mod frame_contract;
 mod interaction;
+mod interaction_failure;
 mod message_database;
 mod message_indexer;
 mod message_reaction_history;
