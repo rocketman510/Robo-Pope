@@ -131,7 +131,6 @@ fn diagnostic_channel_configuration_requires_a_nonzero_numeric_id() {
     assert!(parse_error_channel_id("0").is_err());
 }
 
-
 #[test]
 fn failure_context_captures_modal_source_message_when_available() {
     let serialized = serde_json::to_string(&modal_submit_interaction("test")).unwrap();

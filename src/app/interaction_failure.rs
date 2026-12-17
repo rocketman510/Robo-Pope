@@ -84,9 +84,7 @@ impl InteractionFailureContext {
                 modal.id.to_string(),
                 Some(modal.user.id.to_string()),
                 Some(modal.channel_id.to_string()),
-                modal.message
-                    .as_ref()
-                    .map(|message| message.id.to_string()),
+                modal.message.as_ref().map(|message| message.id.to_string()),
                 None,
             ),
             _ => (
