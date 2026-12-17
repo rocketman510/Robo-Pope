@@ -1,307 +1,234 @@
-# Error Handling and Developer Diagnostics
+# Interaction Failure Reporting
 
 **Status:** Planned  
-**Target branch:** `refactor/application-structure`  
-**Prerequisite:** Fluent Button builder is implemented and its test suite passes.
+**Target branch:** `refactor/application-structure`
 
 ## 1. Goal
 
-Give Robo-Pope one consistent way to report framework warnings and errors to the application developer, with structured information that identifies where an event originated and, when it came from a Discord interaction, where and how it was invoked.
+Provide one framework-level path for reporting failed Discord interaction executions to a configured developer channel.
 
-The first concrete use case is the default execution installed by `Button::new(id)`. If somebody clicks a Button whose execution has not been replaced, the developer should receive a warning that identifies the Button declaration and the actual interaction. The warning must not be a vague line such as "unimplemented button clicked".
+When an execution fails, Robo-Pope must capture the interaction metadata and the complete `anyhow` error chain, render a diagnostic message through the ordinary Page system, and send that message to one configured Discord channel. The callback API remains unchanged.
 
-The same reporting interface should allow application code to emit its own warnings. Framework errors and warnings must remain distinguishable, and reporting must not silently swallow the original error.
+This plan replaces the previous general-purpose diagnostic reporter proposal. It is specifically about centralized interaction failure reporting. It does not introduce a general warning/event system, a plugin system, or a new logging abstraction.
 
-This is a new task. It does not retroactively expand the strict scope of the Button builder change.
+## 2. Required behavior
 
-## 2. Current implementation baseline
+- Keep execution callbacks returning `anyhow::Result<()>`.
+- Keep `.context(...)` as the existing way to add meaningful failure context.
+- Handle failures centrally at the interaction dispatch boundary, covering commands, Buttons, select menus, Modal submissions, and every other supported interaction execution path.
+- Capture an owned interaction snapshot before moving `Ctx` into the callback. Do not retain or clone the full `Ctx` or Serenity interaction.
+- On callback failure, create one `InteractionFailureContext`, render the registered failure Page using that context, and send the resulting message to the configured diagnostic channel.
+- Treat the callback failure as handled by the dispatch/gateway path after the reporting attempt. It must not escape and cause a duplicate AppHandler report.
+- A failure in diagnostic Page lookup, rendering, or delivery must not recursively enter the same reporting path. Log the original callback error and the secondary reporting error. Never hide the original failure.
+- Do not send a second response to the originating interaction. The diagnostic is a separate message in the configured developer channel.
+- Preserve existing frame cleanup behavior even when a callback fails.
 
-The current branch has these relevant properties:
+## 3. Configuration
 
-- `src/app/error.rs` re-exports `anyhow::{Context, Error, Result}`. There is no framework diagnostic type, warning type, or configurable reporting hook.
-- `AppHandler` catches errors returned by `App::dispatch_interaction` and prints them with `eprintln!`. This is currently the only general interaction-routing error report.
-- `Execution<T, I, D>` stores an execution ID and a callback closure.
-- `ExecutionRegistry` stores type-erased callbacks keyed by definition ID and execution ID. Frame-generated callbacks are stored separately against the serialized data that generated them.
-- Page registration walks the component tree and registers each execution. Frame executions are registered when the Frame is expanded during rendering.
-- The persistent `RoutingRecord` contains only the routing hash, definition ID, execution ID, and serialized Page/Modal data.
-- The interaction router resolves that record before invoking the callback. It therefore knows the definition ID and execution ID at dispatch time.
-- `Ctx` retains the original Serenity interaction and already exposes user, guild, and channel IDs. Component interactions also contain the source message ID.
-- The default Button execution currently returns an ordinary `anyhow` error identifying its Button ID. It does not retain declaration location or structured invocation context.
-- The project does not currently depend on a logging facade. Gateway-ready output and indexing errors use `println!` / `eprintln!`.
+Use exactly one environment variable:
 
-These are the seams to extend. Do not introduce a parallel event-dispatch system.
-
-## 3. Required concepts
-
-### 3.1 Diagnostic
-
-A diagnostic is a report intended for the developer. It is not the same thing as an application callback error.
-
-A diagnostic must have:
-
-- Severity: at minimum `Warning` or `Error`.
-- Stable code/category: for example `unimplemented_button`, `interaction_execution_failed`, or `interaction_routing_failed`.
-- Human-readable message.
-- Emission timestamp.
-- Optional source location.
-- Optional execution/invocation context.
-- Optional underlying error information.
-
-The diagnostic should be structured data first. Human-readable formatting belongs to the default reporter, not to the code that creates the diagnostic.
-
-### 3.2 Source location
-
-Represent source location with owned or safely retainable fields:
-
-- File path.
-- Line.
-- Column.
-
-Capture the call site, not the location inside Robo-Pope's constructor implementation. Use `#[track_caller]` and `std::panic::Location::caller()` where appropriate.
-
-For an unimplemented Button, the primary source location is the `Button::new(...)` declaration that created the placeholder. Replacing the execution with `set_execution` must not overwrite that declaration location. A separate callback-definition location may be retained later for ordinary callback failures, but it must not replace the component declaration location.
-
-### 3.3 Invocation context
-
-For an interaction-driven diagnostic, retain the fields that are actually available:
-
-- Page or Modal definition ID.
-- Execution ID / Button ID.
-- Interaction ID.
-- Interaction kind.
-- Guild ID, when present.
-- Channel ID, when present.
-- Message ID, when present.
-- User ID, when present.
-- Diagnostic emission timestamp.
-
-Unavailable values must remain absent. Do not fabricate guild, message, or user values for interaction types that do not provide them.
-
-Do not include interaction tokens, credentials, or arbitrary user message contents in diagnostics by default.
-
-### 3.4 Diagnostic reporting hook
-
-Applications must be able to receive diagnostics without scraping console text.
-
-Provide one configurable application-level reporting hook. A simple synchronous callback or a small sink trait is sufficient; do not introduce a plugin system or a generalized event bus.
-
-Requirements:
-
-- The default reporter writes useful, formatted output to stderr.
-- An application can replace the default reporter with its own handler, such as a logger or monitoring integration.
-- Cloned `App` handles share the same reporter.
-- The reporter must not panic across the framework boundary. A reporter panic must not replace or hide the original application/framework error.
-- A warning-emission API must be available to application code, with a call-site location captured for direct warning calls.
-
-No new logging dependency is required for the initial implementation. The configurable hook can be adapted to an application's existing logging stack.
-
-## 4. Default unimplemented Button behavior
-
-The default execution remains a valid execution and continues to return a recognizable typed failure when invoked. Do not infer that an arbitrary error containing the word "unimplemented" is a placeholder.
-
-Introduce a concrete marker error (for example, `UnimplementedButton`) with stable fields for the Button ID and declaration location. The marker must be downcastable from the existing `anyhow::Error` result.
-
-When the error-reporting boundary receives this marker:
-
-- Emit a `Warning`, not a generic `Error`.
-- Use a stable diagnostic code such as `unimplemented_button`.
-- Include the Button ID and declaration location.
-- Include the Page ID, interaction IDs, guild/channel/message/user context available for the click.
-- Preserve the marker error for the caller; reporting the warning does not turn a failed execution into success.
-
-Do not put logging or diagnostic formatting inside the Button callback. The callback should produce the typed marker; the common reporting boundary classifies and reports it.
-
-Do not add registration-time or render-time warnings in this task unless a separate requirement is approved. The required warning occurs when the default execution is actually invoked.
-
-## 5. Where the metadata lives
-
-Keep declaration metadata process-local. Do not change `RoutingRecord`, the SQLite schema, custom-ID derivation, or the Store trait.
-
-The execution descriptor/registry is the appropriate owner:
-
-1. `Button::new` captures its declaration location.
-2. The Button's default Execution retains the marker and declaration metadata.
-3. `set_execution` replaces the callback while preserving the Button declaration location in the Button's execution descriptor.
-4. Static Page registration stores the callback and its metadata together in `ExecutionRegistry`.
-5. Frame registration stores the callback and metadata together in the Frame entry keyed by execution and serialized Page data.
-6. The router already resolves definition and execution IDs from the `RoutingRecord`. Pass this invocation context into `Ctx` or the internal diagnostic boundary when dispatching.
-7. When the default execution returns its marker, the reporting boundary combines the retained declaration metadata with the runtime invocation context.
-
-The metadata survives for the lifetime of the registered execution in the running process. After restart, Page/Modal registration recreates it from the source definitions. The durable Store remains responsible only for persistent routing identity and Page/Modal data.
-
-Frame-generated Buttons must follow the same lifecycle. Their declaration location is the call site where the Frame's component definition creates the Button; runtime Page and interaction context is attached when the generated execution is dispatched.
-
-## 6. Error-reporting boundary
-
-Use one boundary for framework interaction dispatch rather than printing independently from each callback, component, or router branch.
-
-The desired behavior is:
-
-- `App::dispatch_interaction` continues returning the original `anyhow::Result`.
-- Before returning an error, the common App-level boundary sends one corresponding structured diagnostic to the configured reporter.
-- A recognized `UnimplementedButton` is reported as a warning.
-- Other dispatch/execution failures are reported as errors, retaining the anyhow cause chain.
-- Reporting happens exactly once for one dispatch attempt.
-- `AppHandler` delegates to this boundary and must not print a duplicate copy.
-- Direct callers of `App::dispatch_interaction` receive the original error even though the configured reporter has also been notified.
-
-The reporting hook is synchronous and must not block on Discord API calls or perform interaction responses.
-
-### Interaction responses are a separate concern
-
-Do not make the diagnostic reporter decide what the Discord user sees. Developer reporting and interaction acknowledgement/recovery are separate responsibilities.
-
-This task must not add public fallback responses, retry initial responses, or silently acknowledge interactions. User-facing handling for an unimplemented execution and for callback failures must be specified as a separate interaction-response policy. Until that is implemented, preserve the existing response behavior.
-
-## 7. Public API direction
-
-The exact names may be adjusted to match repository conventions, but the API should support these capabilities without requiring application code to depend on private internals:
-
-- A public `Diagnostic` value with severity, code, message, timestamp, source, and optional context.
-- A public severity type.
-- A public source-location type.
-- A configurable diagnostic handler on `App`.
-- A direct warning-emission method on `App` and/or `Ctx`.
-- A typed unimplemented-Button marker that can be recognized by the framework.
-
-Illustrative usage:
-
-```rust
-let app = App::new(http, database, store)
-    .with_diagnostic_handler(|diagnostic| {
-        my_logger.emit(diagnostic);
-    });
-
-// From application code:
-ctx.warn("The requested resource is approaching its quota limit");
+```text
+ROBO_POPE_ERROR_CHANNEL_ID
 ```
 
-The final API must use concrete public types and lifetimes appropriate to this repository. The example is an intent sketch, not a required exact signature.
+It contains the Discord channel ID to which diagnostic messages are sent. No guild ID is required.
+
+Parse and validate the value during application startup. A missing or invalid value must produce a clear startup configuration error. Do not silently disable reporting or defer discovering the configuration problem until the first interaction failure.
+
+Do not add other environment variables for this feature.
+
+## 4. Interaction failure context
+
+Create one shared context type named `InteractionFailureContext`. Prefer one common type for all supported interaction kinds. Add specialized variants only if the existing interaction model makes a single representation genuinely inadequate.
+
+The context should own the information needed to render a useful report:
+
+- Interaction kind, such as command, Button, select menu, or Modal submission.
+- Interaction ID.
+- User ID, when available.
+- Guild ID, when available.
+- Channel ID, when available.
+- Source message ID, when available.
+- Page or Modal definition ID, when applicable.
+- Execution ID, when applicable.
+- The formatted `anyhow` error chain.
+- Failure timestamp.
+
+Unavailable values remain absent. Do not fabricate values for interaction kinds that do not provide them.
+
+Do not include interaction tokens, credentials, or arbitrary user/message content.
+
+Capture the snapshot before invoking the callback because the callback consumes `Ctx`. The snapshot must be sufficient for reporting without retaining the original interaction object.
+
+## 5. Diagnostic Page
+
+Create a dedicated module/file for the interaction failure Page and register it once during App initialization.
+
+- Use the ordinary Robo-Pope Page definition, registration, lookup, rendering, and message-send pipeline.
+- Use `InteractionFailureContext` as the Page data type.
+- At failure time, retrieve the registered Page through the existing typed Page registry lookup, then render it with the captured context.
+- Keep presentation and formatting inside the Page. The central error handler must not manually construct embeds, Components V2 layouts, or duplicate the Page's presentation logic.
+- The Page should clearly identify the failed interaction, available invocation metadata, and full error chain.
+- Give the Page a red accent only if the current, documented Page/component API already supports that styling. Verify the existing API and tests before relying on it. If red accent styling is not already supported, do not add a new styling API, invent a property, or otherwise expand scope to implement it. Use the existing supported Page styling without an accent.
+- Do not create a second diagnostic Page for failures that occur while reporting a failure.
+
+The demo failure button described in the BLUE phase should be red only if the existing documented Button styling API supports red. Do not add or invent Button styling support for this task.
+
+## 6. Dispatch and reporting boundary
+
+Use one common boundary around interaction execution. Do not implement separate reporting logic in each Button, select menu, Modal, or command callback.
+
+The intended flow is:
+
+1. Resolve the interaction using the existing router and routing records.
+2. Build an owned `InteractionFailureContext` snapshot from the interaction and resolved execution metadata before moving `Ctx` into the callback.
+3. Invoke the callback using the existing signature and behavior.
+4. If it succeeds, continue normally.
+5. If it fails, attach the formatted error chain to the context.
+6. Look up the registered failure Page, render it through the normal Page API, and send the rendered message to `ROBO_POPE_ERROR_CHANNEL_ID`.
+7. Treat the callback failure as handled by the framework dispatch path. Do not print it again in AppHandler after a successful reporting attempt.
+8. If any reporting step fails, log both the original callback failure and the reporting failure through the project's existing error-output mechanism. Do not retry through the same reporting boundary and do not recursively report the reporting failure.
+
+Keep the original callback error available to internal logging and tests until the reporting attempt has completed. Do not turn a reporting failure into apparent callback success without recording both failures.
+
+The diagnostic send is independent of the source interaction's acknowledgement state. Do not add interaction acknowledgement, fallback response, retry, or follow-up behavior as part of this feature.
+
+## 7. Compatibility constraints and non-goals
+
+Do not change:
+
+- Public callback signatures or the use of `anyhow::Result<()>`.
+- How Buttons, select menus, Modals, commands, or other executions are declared.
+- Existing `.context(...)` usage.
+- Page/Modal routing persistence, custom-ID derivation, `RoutingRecord`, SQLite schema, or Store traits.
+- Execution registration semantics, except for the minimum internal integration required to capture the already-available execution identity.
+- Frame expansion, callback reconstruction, or frame cleanup semantics.
+- Command auditing or message indexing.
+- The existing Page system or its public API, except that the failure Page must use the APIs that already exist.
+
+Do not introduce a generalized diagnostics framework, a new logging dependency, an event bus, or a second reporting mechanism.
+
+Do not implement new red-accent styling if the current documented component API does not already provide it.
 
 ## 8. Implementation phases
 
-Use RED / GREEN / BLUE and F.I.R.S.T. tests. Preserve existing test suites; add focused tests for new behavior.
+Follow strict RED / GREEN / BLUE sequencing. Complete all RED work before beginning GREEN. Complete GREEN before BLUE. Documentation is the final phase.
 
-### Phase 1: RED — diagnostic contract tests
+### Phase 1: RED — contract tests
 
-Add tests for:
+Write the tests first. They should fail because the required behavior does not yet exist. Do not add implementation code to make the tests pass during RED.
 
-- Diagnostic severity, code, message, timestamp, source, and context values.
-- A custom reporter receives a warning exactly once.
-- A custom reporter receives an error exactly once.
-- Reporter configuration is shared by cloned App handles.
-- A reporter panic does not replace the original dispatch error.
-- Application code can emit a warning and the call-site source is retained.
-- The default reporter formats a useful warning without leaking interaction tokens or message contents.
+Use F.I.R.S.T. as the test-quality guideline:
 
-Use an in-memory test reporter. Do not assert against stderr text when the structured event can be inspected directly.
+- **Fast:** no real Discord network calls, sleeps, or unnecessary expensive setup.
+- **Independent:** no shared mutable global state or execution-order dependencies.
+- **Repeatable:** deterministic IDs, timestamps, and fixtures.
+- **Self-validating:** assert observable structured values and effects, not vague log output.
+- **Timely:** write the tests before the implementation they specify.
 
-### Phase 2: RED — execution metadata and invocation context
+Add focused tests for these contracts:
 
-Add tests for:
+**Configuration**
+- The configured channel ID is read from `ROBO_POPE_ERROR_CHANNEL_ID`.
+- A valid channel ID is parsed into the expected channel type.
+- Missing, malformed, or invalid values produce a clear startup configuration error.
+- No additional environment variables are required.
 
-- `Button::new` captures the caller's file, line, and column rather than Robo-Pope's constructor line.
-- `set_execution` preserves the original Button declaration location.
-- Execution registration retains metadata alongside the callback.
-- The router supplies the correct definition and execution IDs to invocation context.
-- Component interaction context includes interaction, guild, channel, message, and user IDs.
-- Missing optional values remain absent for DM/non-component interaction cases.
-- Frame-generated Buttons retain their declaration location and receive the correct runtime Page and interaction context.
-- A changed or missing execution remains an ordinary routing error, not an unimplemented-Button warning.
+**Failure context**
+- The common `InteractionFailureContext` represents every supported interaction kind.
+- Required metadata is retained accurately.
+- Optional metadata remains absent when unavailable.
+- The complete `anyhow` cause/context chain is retained in the report.
+- The context contains no interaction token, credentials, or arbitrary user/message content.
+- The snapshot is owned and remains usable after the callback consumes `Ctx`.
 
-Tests must use deterministic test interactions and memory sinks. Avoid Discord network calls, wall-clock sleeps, and shared mutable global state.
+**Dispatch coverage**
+- A failing Button execution is reported.
+- A failing select-menu execution is reported.
+- A failing Modal submission execution is reported.
+- A failing command execution is reported.
+- Every other supported execution route is covered by the same common boundary.
+- A successful callback produces no diagnostic message.
+- One failed callback produces exactly one reporting attempt.
+- Existing frame cleanup still occurs after callback failure.
 
-### Phase 3: GREEN — diagnostic types and App reporter
+**Page integration**
+- The failure Page is registered once during App initialization.
+- The typed registry lookup retrieves the failure Page using `InteractionFailureContext`.
+- The Page renders the supplied context through the normal Page rendering pipeline.
+- The rendered message is sent to the configured channel, not the source interaction channel.
+- The central handler delegates presentation to the Page rather than manually building a separate layout.
+- Styling assertions cover red accent only if the existing documented API already exposes it. Do not create a test for a hypothetical styling API.
 
-Implement the minimal public diagnostic model, default stderr reporter, configurable handler, safe emission, and application warning API.
+**Failure containment**
+- A successful diagnostic send handles the callback failure without a duplicate AppHandler report.
+- Page lookup failure does not recursively invoke reporting.
+- Page rendering failure does not recursively invoke reporting.
+- Discord delivery failure does not recursively invoke reporting.
+- When reporting fails, both the original callback error and secondary reporting error are observable in the project's error output/test seam.
+- A reporting failure does not crash or terminate the gateway event loop.
 
-Keep `anyhow` as the callback/result boundary in this phase. Do not replace every existing `anyhow` call with a new framework error enum.
+Use in-memory/fake dependencies and the repository's existing test fixtures. Do not require a live Discord connection.
 
-### Phase 4: GREEN — metadata retention and typed placeholder marker
+### Phase 2: GREEN — implement the contracts
 
-Capture Button declaration location, retain it in the execution descriptor, and introduce the typed unimplemented marker. Preserve declaration metadata when `set_execution` replaces the placeholder.
+Implement only what is needed to make the RED tests pass.
 
-Extend execution registry entries to retain metadata with both static and Frame-generated callbacks. Keep the existing routing identity and persistence behavior unchanged.
+1. Add startup configuration parsing and validation for `ROBO_POPE_ERROR_CHANNEL_ID`.
+2. Add the owned `InteractionFailureContext` type.
+3. Add the dedicated failure Page module using the existing Page API.
+4. Register the Page once during App initialization.
+5. Capture the interaction snapshot before moving `Ctx` into the callback.
+6. Add the common dispatch-level failure handling for all supported interaction execution kinds.
+7. Render and send the Page through the existing Page and Serenity message pipeline.
+8. Contain reporting errors so they cannot recursively trigger reporting; retain/log both the original and secondary errors.
+9. Remove or adjust the existing AppHandler error print only as required to prevent duplicate reporting of failures already handled by the common boundary.
 
-### Phase 5: GREEN — invocation context and common reporting boundary
+Do not change public callback APIs or add speculative component styling capabilities. Do not begin demo integration or documentation in this phase.
 
-Carry the resolved definition/execution identity into the invocation context. Implement the App-level reporting boundary so each failed dispatch produces exactly one structured diagnostic while the original error is still returned.
+### Phase 3: BLUE — demo integration and end-to-end verification
 
-Classify the typed unimplemented marker as a warning and ordinary failures as errors. Remove duplicate printing from `AppHandler`.
+Update the existing demo Page.
 
-### Phase 6: BLUE — integration and regression review
+- Add one new Button specifically for testing interaction failure reporting.
+- Clicking it must deliberately return an error through the ordinary callback result path. Use the existing `anyhow` error and `.context(...)` conventions.
+- Do not panic. The test should exercise the normal callback error path, not panic recovery.
+- Make the Button red only if the existing documented Button API already supports that styling. If it does not, leave the Button with supported styling; do not invent or implement a red-style API.
+- Verify that clicking the Button produces a diagnostic message in the configured developer channel.
+- Verify the report identifies the interaction and contains the deliberate error and its context.
+- Verify the originating interaction is not given an extra acknowledgement or response by this reporting feature.
+- Verify the bot remains operational and can process another interaction after the deliberate failure.
 
-Refactor duplicated diagnostic construction/formatting only after behavior passes.
+The demo Button is an intentional test fixture, not a new framework behavior or a replacement for automated tests.
 
-Verify:
+### Phase 4: Documentation and final verification
 
-- Existing execution registration and dispatch semantics remain unchanged.
-- Frame callback reconstruction and cleanup remain unchanged.
-- Page and Modal routing records remain byte/schema compatible.
-- The reporter cannot swallow callback failures or cause duplicate reports.
-- A warning has complete source and invocation metadata.
-- No interaction response retry/fallback behavior was introduced.
-- No logging or diagnostic work was placed in component rendering.
-- No unrelated command auditing or message-indexing behavior changed.
+Only after RED, GREEN, and BLUE are complete:
 
-### Phase 7: Documentation and verification
+- Update the relevant project documentation with the environment variable, startup validation behavior, failure Page registration, supported interaction metadata, and reporting-failure behavior.
+- Document the demo Button and how to use it to verify reporting.
+- Document any styling limitation if the existing API does not support a red accent.
+- Run formatting, all relevant test targets, and documentation tests.
+- Review the diff for unrelated API, persistence, routing, or component changes.
 
-Document:
+## 9. Acceptance criteria
 
-- Diagnostic severity and stable codes.
-- How applications configure the reporter.
-- How applications emit their own warnings.
-- What context a diagnostic may contain.
-- How the default unimplemented Button warning is produced.
-- The separation between developer diagnostics and Discord user-facing responses.
+The plan is complete when:
 
-Run formatting, all test targets, and documentation tests.
+1. The callback API remains unchanged.
+2. One environment variable configures the diagnostic channel and is validated at startup.
+3. All supported interaction execution kinds share one reporting boundary.
+4. The failure context is captured before the callback consumes `Ctx`.
+5. A registered ordinary Page owns the diagnostic presentation.
+6. The Page is rendered and sent to the configured channel.
+7. A callback failure is reported once and does not escape as an unhandled gateway dispatch failure.
+8. Reporting failures do not recurse and preserve both errors in logs.
+9. Existing frame cleanup and routing/persistence behavior remain intact.
+10. The failure Page uses red accent only if that capability already exists in the documented API; no new styling API is invented.
+11. The demo Page contains a deliberately failing Button, styled red only if already supported.
+12. RED tests were written before implementation, all GREEN tests pass, and BLUE demo verification succeeds.
+13. Documentation is updated last, and the final diff contains no unrelated changes.
 
-## 9. F.I.R.S.T. test requirements
+## 10. Execution boundary
 
-All new tests must be:
-
-- **Fast:** no network calls, sleeps, or unnecessary expensive setup.
-- **Independent:** no execution-order dependence or shared mutable global state.
-- **Repeatable:** deterministic values and in-memory reporters.
-- **Self-validating:** assertions inspect structured data and side effects directly.
-- **Timely:** tests are added in RED before the corresponding implementation.
-
-Prefer pure diagnostic construction tests, an in-memory reporter, and the existing fake interaction/store fixtures. Test source location without hardcoding fragile absolute checkout paths; compare the captured line to a `line!()`-derived expected value.
-
-## 10. Explicit non-goals
-
-This task must not:
-
-- Change callback signatures or the static/dynamic `Value` system.
-- Redesign Page, Modal, Button, Frame, or command APIs unrelated to diagnostics.
-- Change custom-ID derivation, `RoutingRecord`, Store interfaces, or persistence schemas.
-- Introduce a global event bus, plugin discovery, or a generalized observability framework.
-- Add automatic registration-time or render-time warnings for every placeholder Button.
-- Send public Discord fallback responses.
-- Retry an initial interaction response after acknowledgement.
-- Put user-facing response policy inside the diagnostic reporter.
-- Add tracing/log dependencies without demonstrating that the reporter hook is insufficient.
-- Capture or report secrets, interaction tokens, or user-provided content by default.
-
-## 11. Acceptance criteria
-
-The task is complete only when:
-
-1. Applications can receive structured warnings and errors through one configurable reporter.
-2. Applications can emit their own warnings through a public API.
-3. The default unimplemented Button produces a typed, recognizable warning diagnostic when invoked.
-4. The diagnostic identifies the Button ID and original source file/line/column.
-5. The diagnostic includes the Page and interaction context available at invocation.
-6. Static and Frame-generated executions retain metadata correctly.
-7. Each failed dispatch is reported once, and the original error remains available to callers.
-8. `AppHandler` does not duplicate reports.
-9. Existing Store schemas and routing identity remain unchanged.
-10. Existing tests, all new F.I.R.S.T. tests, formatting, and documentation tests pass.
-11. The final report lists concrete files changed, test commands and results, and any limitations.
-
-## 12. Separate follow-up: user-facing interaction recovery
-
-The developer diagnostic does not acknowledge the Discord interaction. A separate follow-up must define what the end user sees when an execution fails or is unimplemented.
-
-That follow-up must consider initial response, deferred response, already-acknowledged response, follow-up, and failed HTTP response states. It must never assume a second initial response is valid after acknowledgement. Do not implement this policy as part of the diagnostic reporter.
+This document is an implementation plan only. Writing or updating this plan does not authorize implementation of the feature. Do not perform RED, GREEN, or BLUE work until separately requested.
