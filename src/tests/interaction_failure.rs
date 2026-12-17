@@ -206,6 +206,7 @@ async fn failing_button_sends_one_diagnostic_and_preserves_the_original_error() 
     let request = &requests[0];
     assert!(request.starts_with("POST /api/v10/channels/700/messages "));
     assert!(request.contains("Button"));
+    assert!(request.contains("text\\nbutton callback context"));
     assert!(request.contains("button callback context"));
     assert!(request.contains("root callback failure"));
     assert!(!request.contains("/interactions/9001/"));

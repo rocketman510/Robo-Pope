@@ -19,6 +19,7 @@ use crate::{
 pub const ERROR_CHANNEL_ENV: &str = "ROBO_POPE_ERROR_CHANNEL_ID";
 pub const ERROR_PAGE_ID: &str = "framework-interaction-failure";
 const ERROR_CHAIN_FILENAME: &str = "interaction-error-chain.txt";
+const ERROR_CHAIN_PREVIEW_MAX_CHARS: usize = 3_000;
 const ERROR_ACCENT: u32 = 0xED4245;
 
 /// Owned metadata captured before an interaction callback consumes its context.
@@ -128,19 +129,32 @@ impl InteractionFailureContext {
             value.as_deref().unwrap_or("Unavailable")
         }
 
+        let (error_preview, truncated) = error_chain_preview(&self.error_chain);
+        let attachment_note = if truncated {
+            format!(
+                "Preview limited to {ERROR_CHAIN_PREVIEW_MAX_CHARS} characters. The complete error chain is attached as {ERROR_CHAIN_FILENAME}."
+            )
+        } else {
+            format!("The complete error chain is attached as {ERROR_CHAIN_FILENAME}.")
+        };
+
         format!(
-            "## Interaction execution failed\n\
-             **Kind:** {}\n\
-             **Interaction ID:** {}\n\
-             **Command:** {}\n\
-             **User ID:** {}\n\
-             **Guild ID:** {}\n\
-             **Channel ID:** {}\n\
-             **Source message ID:** {}\n\
-             **Definition ID:** {}\n\
-             **Execution ID:** {}\n\
-             **Failed at:** {}\n\n\
-             The complete error chain is attached as {}.",
+            concat!(
+                "## Interaction execution failed\n",
+                "**Kind:** {}\n",
+                "**Interaction ID:** {}\n",
+                "**Command:** {}\n",
+                "**User ID:** {}\n",
+                "**Guild ID:** {}\n",
+                "**Channel ID:** {}\n",
+                "**Source message ID:** {}\n",
+                "**Definition ID:** {}\n",
+                "**Execution ID:** {}\n",
+                "**Failed at:** {}\n\n",
+                "**Error chain preview:**\n",
+                "{}\n\n",
+                "{}"
+            ),
             self.interaction_kind,
             self.interaction_id,
             self.command_name.as_deref().unwrap_or("Not applicable"),
@@ -151,8 +165,69 @@ impl InteractionFailureContext {
             display(&self.definition_id),
             display(&self.execution_id),
             self.failed_at,
-            ERROR_CHAIN_FILENAME,
+            error_preview,
+            attachment_note,
         )
+    }
+}
+
+/// Formats the first part of an error chain as a Discord Markdown code block.
+fn error_chain_preview(error_chain: &str) -> (String, bool) {
+    let mut chars = error_chain.chars();
+    let preview = chars
+        .by_ref()
+        .take(ERROR_CHAIN_PREVIEW_MAX_CHARS)
+        .collect::<String>();
+    let truncated = chars.next().is_some();
+
+    // Use a fence longer than any backtick run in the content so error text
+    // cannot accidentally terminate its own code block.
+    let backtick = char::from(96);
+    let longest_backtick_run = preview
+        .split(|character| character != backtick)
+        .map(str::len)
+        .max()
+        .unwrap_or(0);
+    let fence = std::iter::repeat_n(backtick, 3.max(longest_backtick_run + 1)).collect::<String>();
+
+    (format!("{fence}text\n{preview}\n{fence}"), truncated)
+}
+
+#[cfg(test)]
+mod preview_tests {
+    use super::error_chain_preview;
+
+    #[test]
+    fn short_error_chains_are_fully_previewed_inline() {
+        let error = "button callback context: root callback failure";
+        let (preview, truncated) = error_chain_preview(error);
+        let fence = char::from(96).to_string().repeat(3);
+
+        assert!(!truncated);
+        assert_eq!(preview, format!("{fence}text\n{error}\n{fence}"));
+    }
+
+    #[test]
+    fn long_error_chains_are_limited_to_three_thousand_characters() {
+        let error = "界".repeat(3_001);
+        let (preview, truncated) = error_chain_preview(&error);
+        let fence = char::from(96).to_string().repeat(3);
+
+        assert!(truncated);
+        assert_eq!(
+            preview,
+            format!("{fence}text\n{}\n{fence}", "界".repeat(3_000))
+        );
+    }
+
+    #[test]
+    fn code_fence_does_not_close_on_backticks_inside_the_error() {
+        let error = format!("cause {} nested", char::from(96).to_string().repeat(3));
+        let (preview, truncated) = error_chain_preview(&error);
+        let fence = char::from(96).to_string().repeat(4);
+
+        assert!(!truncated);
+        assert_eq!(preview, format!("{fence}text\n{error}\n{fence}"));
     }
 }
 
