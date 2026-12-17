@@ -117,13 +117,24 @@ impl InteractionRouter {
             Some(value) => InteractionPayload::Selection(value.clone()),
             None => InteractionPayload::None,
         };
+        let failure_context = crate::app::interaction_failure::InteractionFailureContext::capture(
+            &interaction,
+        )
+        .with_execution(&record.definition_id, &record.execution_id);
         let ctx = Ctx::new(app.clone(), Arc::new(interaction), selection);
         let result = callback(ctx, data, payload).await;
         if frame_dispatch {
-            app.executions
-                .remove_frame_callbacks(&record.definition_id, &record.serialized_data)?;
+            if let Err(cleanup_error) = app
+                .executions
+                .remove_frame_callbacks(&record.definition_id, &record.serialized_data)
+            {
+                if result.is_ok() {
+                    return Err(cleanup_error);
+                }
+                eprintln!("Frame execution cleanup failed after callback failure: {cleanup_error:#}");
+            }
         }
-        result
+        app.handle_interaction_result(failure_context, result).await
     }
 
     /// Resolves the Modal execution and supplies submitted values separately
@@ -160,8 +171,13 @@ impl InteractionRouter {
 
         let submission = extract_modal_submission(modal)?;
         let payload = InteractionPayload::Modal(submission);
+        let failure_context = crate::app::interaction_failure::InteractionFailureContext::capture(
+            &interaction,
+        )
+        .with_execution(&record.definition_id, &record.execution_id);
         let ctx = Ctx::new(app.clone(), Arc::new(interaction), None);
-        callback(ctx, data, payload).await
+        let result = callback(ctx, data, payload).await;
+        app.handle_interaction_result(failure_context, result).await
     }
 }
 

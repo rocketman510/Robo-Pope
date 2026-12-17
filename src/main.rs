@@ -110,6 +110,8 @@ async fn main() -> anyhow::Result<()> {
 
     let token = Token::from_env("DISCORD_TOKEN")
         .context("Could not load a valid DISCORD_TOKEN from .env")?;
+    let error_channel_id =
+        robo_pope::app::interaction_failure::error_channel_id_from_env()?;
 
     let http = Arc::new(Http::new(token.clone()));
 
@@ -126,7 +128,9 @@ async fn main() -> anyhow::Result<()> {
     };
     let store: Arc<dyn Store> = Arc::new(SqliteStore::open(".robo-pope/routing.sqlite").await?);
     let audit_store = Arc::new(SqliteAuditStore::open(".robo-pope/command-audit.sqlite").await?);
-    let app = App::new(http, database, store).with_audit_store(audit_store);
+    let app = App::new(http, database, store)
+        .with_audit_store(audit_store)
+        .with_interaction_error_channel(error_channel_id)?;
 
     let guild_id = std::env::var("DISCORD_GUILD_ID")
         .context("Could not load DISCORD_GUILD_ID; set it to your dedicated demo guild ID")?

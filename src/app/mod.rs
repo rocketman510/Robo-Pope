@@ -6,6 +6,7 @@ pub mod database;
 pub mod error;
 pub mod executions;
 pub mod handler;
+pub mod interaction_failure;
 pub mod message_indexer;
 pub mod registry;
 pub mod router;
@@ -54,6 +55,7 @@ pub struct App<D = Arc<()>> {
     /// Optional durable audit store. Command dispatch refuses to execute without one.
     pub(crate) audit_store: Option<Arc<dyn CommandAuditStore>>,
     pub(crate) http: Arc<Http>,
+    pub(crate) interaction_error_channel: Option<serenity::all::ChannelId>,
     pub(crate) router: InteractionRouter,
     pub(crate) executions: ExecutionRegistry<D>,
     definition_ids: Arc<Mutex<HashSet<String>>>,
@@ -69,6 +71,7 @@ impl<D: Clone> Clone for App<D> {
             commands: self.commands.clone(),
             audit_store: self.audit_store.clone(),
             http: self.http.clone(),
+            interaction_error_channel: self.interaction_error_channel,
             router: self.router.clone(),
             executions: self.executions.clone(),
             definition_ids: self.definition_ids.clone(),
@@ -87,8 +90,8 @@ impl<D> App<D> {
             commands: CommandRegistry::<D>::new(),
             audit_store: None,
             http,
-            router: InteractionRouter::default(),
-            executions: ExecutionRegistry::default(),
+            interaction_error_channel: None,
+            router: InteractionRouter::default(),            executions: ExecutionRegistry::default(),
             definition_ids: Arc::new(Mutex::new(HashSet::new())),
         }
     }

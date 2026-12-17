@@ -1795,13 +1795,15 @@ pub(crate) async fn dispatch_command<D: Clone + Send + Sync + 'static>(
 
     // Durable invocation first: if it fails, the application callback does not run.
     audit_store.begin_invocation(audit).await?;
-    let ctx = Ctx::new(
-        app.clone(),
-        Arc::new(serenity::all::Interaction::Command(interaction)),
-        None,
-    );
+    let interaction = serenity::all::Interaction::Command(interaction);
+    let failure_context =
+        crate::app::interaction_failure::InteractionFailureContext::capture(&interaction);
+    let ctx = Ctx::new(app.clone(), Arc::new(interaction), None);
     let execution = match &definition.handler {
-        Some(handler) => handler(ctx, event).await,
+        Some(handler) => {
+            app.handle_interaction_result(failure_context, handler(ctx, event).await)
+                .await
+        }
         None => Err(anyhow::anyhow!("Command has no execution callback")),
     };
     let outcome = match &execution {
