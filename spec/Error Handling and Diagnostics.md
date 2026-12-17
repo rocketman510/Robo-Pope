@@ -18,8 +18,8 @@ This plan replaces the previous general-purpose diagnostic reporter proposal. It
 - Handle failures centrally at the interaction dispatch boundary, covering commands, Buttons, select menus, Modal submissions, and every other supported interaction execution path.
 - Capture an owned interaction snapshot before moving `Ctx` into the callback. Do not retain or clone the full `Ctx` or Serenity interaction.
 - On callback failure, create one `InteractionFailureContext`, render the registered failure Page using that context, and send the resulting message to the configured diagnostic channel.
-- Treat the callback failure as handled by the dispatch/gateway path after the reporting attempt. It must not escape and cause a duplicate AppHandler report.
-- A failure in diagnostic Page lookup, rendering, or delivery must not recursively enter the same reporting path. Log the original callback error and the secondary reporting error. Never hide the original failure.
+- Diagnostic reporting is additive. After the reporting attempt, propagate the original callback `anyhow` error through the normal dispatch result path so the existing AppHandler error output still runs.
+- A failure in diagnostic Page lookup, rendering, or delivery must be logged separately. It must never recurse into the same reporting path or hide the original callback error; the original error must still propagate through normal dispatch.
 - Do not send a second response to the originating interaction. The diagnostic is a separate message in the configured developer channel.
 - Preserve existing frame cleanup behavior even when a callback fails.
 
@@ -69,10 +69,10 @@ Create a dedicated module/file for the interaction failure Page and register it 
 - At failure time, retrieve the registered Page through the existing typed Page registry lookup, then render it with the captured context.
 - Keep presentation and formatting inside the Page. The central error handler must not manually construct embeds, Components V2 layouts, or duplicate the Page's presentation logic.
 - The Page should clearly identify the failed interaction, available invocation metadata, and full error chain.
-- Give the Page a red accent only if the current, documented Page/component API already supports that styling. Verify the existing API and tests before relying on it. If red accent styling is not already supported, do not add a new styling API, invent a property, or otherwise expand scope to implement it. Use the existing supported Page styling without an accent.
+- The failure Page must use a red visual accent if and only if the existing documented Page/component API provides one. Use that existing capability; do not invent new styling APIs or properties.
 - Do not create a second diagnostic Page for failures that occur while reporting a failure.
 
-The demo failure button described in the BLUE phase should be red only if the existing documented Button styling API supports red. Do not add or invent Button styling support for this task.
+The demo failure Button must use a red style if and only if the existing documented Button API provides one. Use that existing capability; do not invent new Button styling.
 
 ## 6. Dispatch and reporting boundary
 
@@ -86,10 +86,10 @@ The intended flow is:
 4. If it succeeds, continue normally.
 5. If it fails, attach the formatted error chain to the context.
 6. Look up the registered failure Page, render it through the normal Page API, and send the rendered message to `ROBO_POPE_ERROR_CHANNEL_ID`.
-7. Treat the callback failure as handled by the framework dispatch path. Do not print it again in AppHandler after a successful reporting attempt.
-8. If any reporting step fails, log both the original callback failure and the reporting failure through the project's existing error-output mechanism. Do not retry through the same reporting boundary and do not recursively report the reporting failure.
+7. After the reporting attempt, propagate the original callback `anyhow` error through the normal dispatch result path. This preserves the existing AppHandler error output whether diagnostic delivery succeeds or fails.
+8. If any reporting step fails, log that reporting failure separately. Do not retry through the same reporting boundary or recursively report the reporting failure; never replace or hide the original callback error.
 
-Keep the original callback error available to internal logging and tests until the reporting attempt has completed. Do not turn a reporting failure into apparent callback success without recording both failures.
+Keep the original callback error intact through the reporting attempt and return it as the dispatch result. A reporting failure is a separate error to log, not a replacement for the callback error.
 
 The diagnostic send is independent of the source interaction's acknowledgement state. Do not add interaction acknowledgement, fallback response, retry, or follow-up behavior as part of this feature.
 
@@ -129,9 +129,9 @@ Use F.I.R.S.T. as the test-quality guideline:
 Add focused tests for these contracts:
 
 **Configuration**
-- The configured channel ID is read from `ROBO_POPE_ERROR_CHANNEL_ID`.
-- A valid channel ID is parsed into the expected channel type.
-- Missing, malformed, or invalid values produce a clear startup configuration error.
+- The configured channel ID is read from `ROBO_POPE_ERROR_CHANNEL_ID` and valid values are parsed correctly.
+- The test environment supplies the required variable; integration tests may assume it is present.
+- The test suite and project-standard test targets must be runnable with `cargo test`.
 - No additional environment variables are required.
 
 **Failure context**
@@ -158,14 +158,14 @@ Add focused tests for these contracts:
 - The Page renders the supplied context through the normal Page rendering pipeline.
 - The rendered message is sent to the configured channel, not the source interaction channel.
 - The central handler delegates presentation to the Page rather than manually building a separate layout.
-- Styling assertions cover red accent only if the existing documented API already exposes it. Do not create a test for a hypothetical styling API.
+- Verify the failure Page uses a red visual accent when the existing documented Page/component API provides one; do not create or test a hypothetical styling API.
 
 **Failure containment**
-- A successful diagnostic send handles the callback failure without a duplicate AppHandler report.
-- Page lookup failure does not recursively invoke reporting.
-- Page rendering failure does not recursively invoke reporting.
-- Discord delivery failure does not recursively invoke reporting.
-- When reporting fails, both the original callback error and secondary reporting error are observable in the project's error output/test seam.
+- After a successful diagnostic send, the original callback error still propagates through dispatch and the existing AppHandler error output still runs.
+- Page lookup failure does not recursively invoke reporting; it is logged separately, and the original callback error still propagates.
+- Page rendering failure does not recursively invoke reporting; it is logged separately, and the original callback error still propagates.
+- Discord delivery failure does not recursively invoke reporting; it is logged separately, and the original callback error still propagates.
+- A reporting failure never replaces or hides the original callback error.
 - A reporting failure does not crash or terminate the gateway event loop.
 
 Use in-memory/fake dependencies and the repository's existing test fixtures. Do not require a live Discord connection.
@@ -181,8 +181,8 @@ Implement only what is needed to make the RED tests pass.
 5. Capture the interaction snapshot before moving `Ctx` into the callback.
 6. Add the common dispatch-level failure handling for all supported interaction execution kinds.
 7. Render and send the Page through the existing Page and Serenity message pipeline.
-8. Contain reporting errors so they cannot recursively trigger reporting; retain/log both the original and secondary errors.
-9. Remove or adjust the existing AppHandler error print only as required to prevent duplicate reporting of failures already handled by the common boundary.
+8. Contain reporting errors so they cannot recursively trigger reporting; log reporting failures separately and preserve the original callback error.
+9. Preserve the existing AppHandler error output. The original callback error must remain the dispatch result after the diagnostic reporting attempt, including when reporting succeeds.
 
 Do not change public callback APIs or add speculative component styling capabilities. Do not begin demo integration or documentation in this phase.
 
@@ -193,7 +193,7 @@ Update the existing demo Page.
 - Add one new Button specifically for testing interaction failure reporting.
 - Clicking it must deliberately return an error through the ordinary callback result path. Use the existing `anyhow` error and `.context(...)` conventions.
 - Do not panic. The test should exercise the normal callback error path, not panic recovery.
-- Make the Button red only if the existing documented Button API already supports that styling. If it does not, leave the Button with supported styling; do not invent or implement a red-style API.
+- The demo failure Button must use a red style if and only if the existing documented Button API provides one. Use that existing capability; do not invent new Button styling.
 - Verify that clicking the Button produces a diagnostic message in the configured developer channel.
 - Verify the report identifies the interaction and contains the deliberate error and its context.
 - Verify the originating interaction is not given an extra acknowledgement or response by this reporting feature.
@@ -221,11 +221,11 @@ The plan is complete when:
 4. The failure context is captured before the callback consumes `Ctx`.
 5. A registered ordinary Page owns the diagnostic presentation.
 6. The Page is rendered and sent to the configured channel.
-7. A callback failure is reported once and does not escape as an unhandled gateway dispatch failure.
-8. Reporting failures do not recurse and preserve both errors in logs.
+7. A callback failure triggers one diagnostic reporting attempt, then the original callback error propagates through the normal dispatch result path and the existing AppHandler error output still runs.
+8. Reporting failures are logged separately, do not recurse, and never replace or hide the original callback error.
 9. Existing frame cleanup and routing/persistence behavior remain intact.
-10. The failure Page uses red accent only if that capability already exists in the documented API; no new styling API is invented.
-11. The demo Page contains a deliberately failing Button, styled red only if already supported.
+10. The failure Page uses a red visual accent if and only if the existing documented Page/component API provides one; no new styling API or property is invented.
+11. The demo Page contains a deliberately failing Button, using a red style if and only if the existing documented Button API provides one.
 12. RED tests were written before implementation, all GREEN tests pass, and BLUE demo verification succeeds.
 13. Documentation is updated last, and the final diff contains no unrelated changes.
 
