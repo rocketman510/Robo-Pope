@@ -136,8 +136,7 @@ fn failure_context_captures_modal_source_message_when_available() {
     let serialized = serde_json::to_string(&modal_submit_interaction("test")).unwrap();
     let mut payload: serde_json::Value = serde_json::from_str(&serialized).unwrap();
     payload["message"] = serde_json::from_str(MESSAGE_JSON).unwrap();
-    let interaction =
-        serde_json::from_str(&serde_json::to_string(&payload).unwrap()).unwrap();
+    let interaction = serde_json::from_str(&serde_json::to_string(&payload).unwrap()).unwrap();
 
     let context = InteractionFailureContext::capture(&interaction);
 
@@ -152,8 +151,7 @@ fn failure_context_owns_only_metadata_and_execution_identity() {
     payload["token"] = serde_json::Value::String("do-not-retain-this-token".into());
     payload["message"]["content"] =
         serde_json::Value::String("do-not-retain-this-message-content".into());
-    let interaction =
-        serde_json::from_str(&serde_json::to_string(&payload).unwrap()).unwrap();
+    let interaction = serde_json::from_str(&serde_json::to_string(&payload).unwrap()).unwrap();
 
     let context =
         InteractionFailureContext::capture(&interaction).with_execution("demo-page", "refresh");
