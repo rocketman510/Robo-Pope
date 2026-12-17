@@ -3,9 +3,9 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 
+use super::support::{TestData, app};
 use crate::app::store::{CustomId, derive_custom_id};
 use crate::page::{Button, ButtonStyle, Element, Page};
-use super::support::{app, TestData};
 
 #[tokio::test]
 async fn frame_interactive_elements_use_their_developer_execution_id() {
@@ -18,20 +18,25 @@ async fn frame_interactive_elements_use_their_developer_execution_id() {
 
     let page = Page::<TestData>::new("frame-button")
         .add_frame(|_ctx, _data| async move {
-            Ok(vec![Element::button(Button::new(
-                "Open user",
-                "open-user",
-                ButtonStyle::Primary,
-                Some("👤".into()),
-                false,
-                |_ctx, _data: TestData| async move { Ok(()) },
-            ))])
+            Ok(vec![Element::button(
+                Button::new("open-user")
+                    .set_label("Open user")
+                    .set_style(ButtonStyle::Primary)
+                    .set_emoji(Some("👤".into()))
+                    .set_disabled(false)
+                    .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
+            )])
         })
         .register(&app)
         .unwrap();
 
     page.render(&app, data).await.unwrap();
-    let record = app.store().resolve(&CustomId(expected.0.clone())).await.unwrap().unwrap();
+    let record = app
+        .store()
+        .resolve(&CustomId(expected.0.clone()))
+        .await
+        .unwrap()
+        .unwrap();
 
     assert_eq!(record.hash, expected.0);
     assert_eq!(record.definition_id, "frame-button");
@@ -54,14 +59,14 @@ async fn frame_interaction_identity_does_not_depend_on_element_position() {
         .add_frame(move |_ctx, _data| {
             let observed = observed.clone();
             async move {
-                let button = Element::button(Button::new(
-                    "Open user",
-                    "open-user",
-                    ButtonStyle::Primary,
-                    None,
-                    false,
-                    |_ctx, _data: TestData| async move { Ok(()) },
-                ));
+                let button = Element::button(
+                    Button::new("open-user")
+                        .set_label("Open user")
+                        .set_style(ButtonStyle::Primary)
+                        .set_emoji(None)
+                        .set_disabled(false)
+                        .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
+                );
                 let text = Element::text("Other content");
                 if observed.fetch_add(1, Ordering::SeqCst) % 2 == 0 {
                     Ok(vec![button, text])
@@ -74,9 +79,19 @@ async fn frame_interaction_identity_does_not_depend_on_element_position() {
         .unwrap();
 
     page.render(&app, data.clone()).await.unwrap();
-    let first = app.store().resolve(&CustomId(expected.0.clone())).await.unwrap().unwrap();
+    let first = app
+        .store()
+        .resolve(&CustomId(expected.0.clone()))
+        .await
+        .unwrap()
+        .unwrap();
     page.render(&app, data).await.unwrap();
-    let second = app.store().resolve(&CustomId(expected.0.clone())).await.unwrap().unwrap();
+    let second = app
+        .store()
+        .resolve(&CustomId(expected.0.clone()))
+        .await
+        .unwrap()
+        .unwrap();
 
     assert_eq!(first.hash, second.hash);
     assert_eq!(first.execution_id, "open-user");
@@ -89,22 +104,22 @@ async fn duplicate_execution_ids_inside_a_frame_are_rejected() {
     let app = app();
     let page = Page::<TestData>::new("frame-duplicate-execution")
         .add_frame(|_ctx, _data| async move {
-            let first = Element::button(Button::new(
-                "First",
-                "duplicate",
-                ButtonStyle::Primary,
-                None,
-                false,
-                |_ctx, _data: TestData| async move { Ok(()) },
-            ));
-            let second = Element::button(Button::new(
-                "Second",
-                "duplicate",
-                ButtonStyle::Secondary,
-                Some("⚠️".into()),
-                false,
-                |_ctx, _data: TestData| async move { Ok(()) },
-            ));
+            let first = Element::button(
+                Button::new("duplicate")
+                    .set_label("First")
+                    .set_style(ButtonStyle::Primary)
+                    .set_emoji(None)
+                    .set_disabled(false)
+                    .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
+            );
+            let second = Element::button(
+                Button::new("duplicate")
+                    .set_label("Second")
+                    .set_style(ButtonStyle::Secondary)
+                    .set_emoji(Some("⚠️".into()))
+                    .set_disabled(false)
+                    .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
+            );
             Ok(vec![first, second])
         })
         .register(&app)
@@ -121,7 +136,8 @@ async fn frame_can_resolve_dynamic_component_properties_in_its_elements() {
     let page = Page::<TestData>::new("frame-dynamic-property")
         .add_frame(|_ctx, data| async move {
             Ok(vec![Element::text(
-                move |_ctx: crate::app::RenderCtx<std::sync::Arc<()>>, data: std::sync::Arc<TestData>| async move {
+                move |_ctx: crate::app::RenderCtx<std::sync::Arc<()>>,
+                      data: std::sync::Arc<TestData>| async move {
                     Ok(format!("{}:{}", data.label, data.count))
                 },
             )])
@@ -133,5 +149,3 @@ async fn frame_can_resolve_dynamic_component_properties_in_its_elements() {
     let json = serde_json::to_value(rendered.into_components()).unwrap();
     assert!(json.to_string().contains("sample:7"));
 }
-
-

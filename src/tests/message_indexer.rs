@@ -36,10 +36,7 @@ fn a_clean_looking_boundary_requires_one_older_confirmation_batch() {
         boundary.observe_batch(&[false, false, true, true, true]),
         BoundaryDecision::Continue,
     );
-    assert_eq!(
-        boundary.observe_batch(&[true; 100]),
-        BoundaryDecision::Stop,
-    );
+    assert_eq!(boundary.observe_batch(&[true; 100]), BoundaryDecision::Stop,);
 }
 
 #[test]
@@ -49,10 +46,7 @@ fn a_fully_indexed_first_batch_still_requires_an_older_confirmation_batch() {
         boundary.observe_batch(&[true; 100]),
         BoundaryDecision::Continue,
     );
-    assert_eq!(
-        boundary.observe_batch(&[true; 100]),
-        BoundaryDecision::Stop,
-    );
+    assert_eq!(boundary.observe_batch(&[true; 100]), BoundaryDecision::Stop,);
 }
 
 #[test]
@@ -92,10 +86,7 @@ fn discontinuity_spanning_two_batches_is_not_missed() {
     );
 
     // A complete older run of existing records confirms the boundary.
-    assert_eq!(
-        boundary.observe_batch(&[true; 100]),
-        BoundaryDecision::Stop,
-    );
+    assert_eq!(boundary.observe_batch(&[true; 100]), BoundaryDecision::Stop,);
 }
 
 #[test]
@@ -110,10 +101,7 @@ fn after_a_discontinuity_a_mixed_batch_is_not_enough_to_stop() {
         boundary.observe_batch(&[true, true, false, true]),
         BoundaryDecision::Continue,
     );
-    assert_eq!(
-        boundary.observe_batch(&[true; 100]),
-        BoundaryDecision::Stop,
-    );
+    assert_eq!(boundary.observe_batch(&[true; 100]), BoundaryDecision::Stop,);
 }
 
 #[test]
@@ -128,10 +116,7 @@ fn clean_boundary_can_be_completed_by_an_older_confirmation_batch() {
         boundary.observe_batch(&[true, true, true]),
         BoundaryDecision::Continue,
     );
-    assert_eq!(
-        boundary.observe_batch(&[true; 100]),
-        BoundaryDecision::Stop,
-    );
+    assert_eq!(boundary.observe_batch(&[true; 100]), BoundaryDecision::Stop,);
 }
 
 #[test]
@@ -162,8 +147,5 @@ fn a_patchy_older_page_invalidates_a_previously_clean_looking_boundary() {
         BoundaryDecision::Continue,
     );
     // The indexer can stop only after a later, wholly indexed older page.
-    assert_eq!(
-        boundary.observe_batch(&[true; 100]),
-        BoundaryDecision::Stop,
-    );
+    assert_eq!(boundary.observe_batch(&[true; 100]), BoundaryDecision::Stop,);
 }

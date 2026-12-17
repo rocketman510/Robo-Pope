@@ -9,6 +9,8 @@ pub struct Text<T, D = std::sync::Arc<()>> {
 impl<T, D> Text<T, D> {
     /// Creates a Text Display from a static string or dynamic callback.
     pub fn new<V: IntoValue<String, T, D>>(content: V) -> Self {
-        Self { content: content.into_value() }
+        Self {
+            content: content.into_value(),
+        }
     }
 }

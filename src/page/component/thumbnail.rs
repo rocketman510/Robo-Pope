@@ -14,7 +14,11 @@ pub struct Thumbnail<T, D = std::sync::Arc<()>> {
 impl<T, D> Thumbnail<T, D> {
     /// Creates a thumbnail with the given static or dynamic URL.
     pub fn new<V: IntoValue<String, T, D>>(url: V) -> Self {
-        Self { url: url.into_value(), description: None, spoiler: Value::Static(false) }
+        Self {
+            url: url.into_value(),
+            description: None,
+            spoiler: Value::Static(false),
+        }
     }
 
     /// Sets an optional static or dynamic thumbnail description.

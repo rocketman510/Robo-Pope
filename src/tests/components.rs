@@ -1,9 +1,8 @@
-use crate::page::{
-    Button, ButtonStyle, Component, Container, ContainerItem,
-    File, LinkButton, MediaGallery, MediaItem, Page, PageItem, Section, SectionAccessory, Separator,
-    Slot, Text, Thumbnail,
-};
 use super::support::TestData;
+use crate::page::{
+    Button, ButtonStyle, Component, Container, ContainerItem, File, LinkButton, MediaGallery,
+    MediaItem, Page, PageItem, Section, SectionAccessory, Separator, Slot, Text, Thumbnail,
+};
 
 #[test]
 fn section_supports_three_independent_text_slots_and_empty_slots() {
@@ -17,31 +16,32 @@ fn section_supports_three_independent_text_slots_and_empty_slots() {
 #[test]
 fn section_accepts_a_thumbnail_as_its_single_accessory() {
     // First-principles check: this tests the documented composition path, not Serenity internals.
-    let thumbnail = Thumbnail::<TestData>::new("https://example.test/image.png").set_description("Preview");
+    let thumbnail =
+        Thumbnail::<TestData>::new("https://example.test/image.png").set_description("Preview");
     let section = Section::<TestData>::new()
         .set_text("Details", None, None)
         .set_accessory(thumbnail);
-    assert!(matches!(section.accessory, Some(SectionAccessory::Thumbnail(_))));
+    assert!(matches!(
+        section.accessory,
+        Some(SectionAccessory::Thumbnail(_))
+    ));
 }
 
 #[test]
 fn button_row_accepts_direct_buttons_and_none_slots() {
     // FIRST: a Button is passed directly, while None denotes an empty fixed slot.
-    let page = Page::<TestData>::new("button-row")
-        .add_button_row((
-            Button::new(
-                "Open",
-                "open",
-                ButtonStyle::Primary,
-                Some("🔎".into()),
-                false,
-                |_ctx, _data: TestData| async move { Ok(()) },
-            ),
-            LinkButton::new("Docs", "https://example.test/docs", Some("🌐".into()), true),
-            None,
-            None,
-            None,
-        ));
+    let page = Page::<TestData>::new("button-row").add_button_row((
+        Button::new("open")
+            .set_label("Open")
+            .set_style(ButtonStyle::Primary)
+            .set_emoji(Some("🔎".into()))
+            .set_disabled(false)
+            .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
+        LinkButton::new("Docs", "https://example.test/docs", Some("🌐".into()), true),
+        None,
+        None,
+        None,
+    ));
 
     assert!(matches!(
         &page.items[0],
@@ -57,23 +57,30 @@ fn container_preserves_the_declared_order_of_mixed_children() {
         .add_separator(Separator::new())
         .add_text("Last");
     assert_eq!(container.children.len(), 3);
-    assert!(matches!(&container.children[0], ContainerItem::Component(Component::Text(_))));
-    assert!(matches!(&container.children[1], ContainerItem::Component(Component::Separator(_))));
-    assert!(matches!(&container.children[2], ContainerItem::Component(Component::Text(_))));
+    assert!(matches!(
+        &container.children[0],
+        ContainerItem::Component(Component::Text(_))
+    ));
+    assert!(matches!(
+        &container.children[1],
+        ContainerItem::Component(Component::Separator(_))
+    ));
+    assert!(matches!(
+        &container.children[2],
+        ContainerItem::Component(Component::Text(_))
+    ));
 }
 
 #[test]
 fn container_composes_button_rows_with_direct_slots() {
     // FIRST: Container exposes the same Button-row composition style as Page.
     let container = Container::<TestData>::new().add_button_row((
-        Button::new(
-            "Open",
-            "container-open",
-            ButtonStyle::Primary,
-            None,
-            false,
-            |_ctx, _data: TestData| async move { Ok(()) },
-        ),
+        Button::new("container-open")
+            .set_label("Open")
+            .set_style(ButtonStyle::Primary)
+            .set_emoji(None)
+            .set_disabled(false)
+            .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
         None,
         None,
         None,
@@ -101,7 +108,10 @@ fn media_gallery_supports_replacement_and_incremental_addition() {
         "https://example.test/one.png",
         "https://example.test/two.png",
         "https://example.test/three.png",
-    ].into_iter().enumerate() {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         match &gallery.items[index].url {
             crate::page::Value::Static(url) => assert_eq!(url, expected),
             crate::page::Value::Dynamic(_) => panic!("the supplied URL was static"),
@@ -112,18 +122,16 @@ fn media_gallery_supports_replacement_and_incremental_addition() {
 #[test]
 fn button_callback_receives_page_data_and_app_linked_context() {
     // First-principles check: this verifies the callback shape developers actually use.
-    let button = Button::<TestData>::new(
-        "Open",
-        "open-user",
-        ButtonStyle::Primary,
-        Some("👤".into()),
-        true,
-        |ctx, data| async move {
+    let button = Button::<TestData>::new("open-user")
+        .set_label("Open")
+        .set_style(ButtonStyle::Primary)
+        .set_emoji(Some("👤".into()))
+        .set_disabled(true)
+        .set_execution(|ctx, data| async move {
             let _db = ctx.app.db.clone();
             let _label = data.label;
             Ok(())
-        },
-    );
+        });
     assert_eq!(button.id, "open-user");
     assert!(matches!(button.emoji, crate::page::Value::Static(Some(_))));
     assert!(matches!(button.disabled, crate::page::Value::Static(true)));
@@ -132,7 +140,8 @@ fn button_callback_receives_page_data_and_app_linked_context() {
 #[test]
 fn link_button_is_configured_with_a_url_without_an_execution() {
     // First-principles check: URL navigation is distinct from a callback execution.
-    let link = LinkButton::<TestData>::new("Documentation", "https://example.test/docs", None, true);
+    let link =
+        LinkButton::<TestData>::new("Documentation", "https://example.test/docs", None, true);
     assert!(matches!(link.label, crate::page::Value::Static(_)));
     assert!(matches!(link.url, crate::page::Value::Static(_)));
     assert!(matches!(link.disabled, crate::page::Value::Static(true)));
@@ -160,6 +169,12 @@ fn text_display_accepts_a_dynamic_content_value() {
 fn separator_defaults_to_small_spacing_and_visible_divider() {
     // First-principles check: these are observable defaults, independent of rendering.
     let separator = Separator::<TestData>::new();
-    assert!(matches!(separator.spacing, crate::page::Value::Static(crate::page::SeparatorSpacing::Small)));
-    assert!(matches!(separator.divider, crate::page::Value::Static(true)));
+    assert!(matches!(
+        separator.spacing,
+        crate::page::Value::Static(crate::page::SeparatorSpacing::Small)
+    ));
+    assert!(matches!(
+        separator.divider,
+        crate::page::Value::Static(true)
+    ));
 }

@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use serenity::all::Interaction;
 
-use crate::app::{App, Ctx};
 use super::support::app;
+use crate::app::{App, Ctx};
 
 fn ping_interaction() -> Interaction {
     serde_json::from_str(

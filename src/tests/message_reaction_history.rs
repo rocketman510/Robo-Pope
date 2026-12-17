@@ -1,6 +1,4 @@
-use crate::app::message_indexer::{
-    MessageDatabase, MessageInput, MessageInteractionInput,
-};
+use crate::app::message_indexer::{MessageDatabase, MessageInput, MessageInteractionInput};
 
 fn message(id: &str, content: &str) -> MessageInput {
     MessageInput {
@@ -55,15 +53,20 @@ fn remove_temporary_database(path: &std::path::Path) {
 #[tokio::test]
 async fn removal_updates_the_added_record_instead_of_deleting_it() {
     let db = MessageDatabase::in_memory().unwrap();
-    db.ingest_batch(vec![message("800", "reaction history")]).await.unwrap();
+    db.ingest_batch(vec![message("800", "reaction history")])
+        .await
+        .unwrap();
 
-    let hash = db.record_interaction(interaction(
-        "800",
-        "user-1",
-        "custom:123",
-        Some("2026-12-02T12:01:00.000Z"),
-        false,
-    )).await.unwrap();
+    let hash = db
+        .record_interaction(interaction(
+            "800",
+            "user-1",
+            "custom:123",
+            Some("2026-12-02T12:01:00.000Z"),
+            false,
+        ))
+        .await
+        .unwrap();
 
     let before = db.interactions("800".into()).await.unwrap();
     assert_eq!(before.len(), 1);
@@ -73,24 +76,27 @@ async fn removal_updates_the_added_record_instead_of_deleting_it() {
         before[0].added_at.as_deref(),
         Some("2026-12-02T12:01:00.000Z"),
     );
-    assert_eq!(
-        before[0].message_timestamp,
-        "2026-12-02T12:00:00.000Z",
-    );
+    assert_eq!(before[0].message_timestamp, "2026-12-02T12:00:00.000Z",);
     assert_eq!(before[0].removed_at, None);
 
-    let updated = db.remove_interaction(
-        "800".into(),
-        "custom:123".into(),
-        "user-1".into(),
-        false,
-        "2026-12-02T12:02:00.000Z".into(),
-    ).await.unwrap();
+    let updated = db
+        .remove_interaction(
+            "800".into(),
+            "custom:123".into(),
+            "user-1".into(),
+            false,
+            "2026-12-02T12:02:00.000Z".into(),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(updated, 1);
     let after = db.interactions("800".into()).await.unwrap();
     assert_eq!(after.len(), 1, "removal must not erase the reaction record");
-    assert_eq!(after[0].hash, hash, "removal must update the original record");
+    assert_eq!(
+        after[0].hash, hash,
+        "removal must update the original record"
+    );
     assert!(after[0].removed);
     assert_eq!(
         after[0].removed_at.as_deref(),
@@ -101,13 +107,16 @@ async fn removal_updates_the_added_record_instead_of_deleting_it() {
         Some("2026-12-02T12:01:00.000Z"),
     );
 
-    let repeated_removal = db.remove_interaction(
-        "800".into(),
-        "custom:123".into(),
-        "user-1".into(),
-        false,
-        "2026-12-02T12:03:00.000Z".into(),
-    ).await.unwrap();
+    let repeated_removal = db
+        .remove_interaction(
+            "800".into(),
+            "custom:123".into(),
+            "user-1".into(),
+            false,
+            "2026-12-02T12:03:00.000Z".into(),
+        )
+        .await
+        .unwrap();
     assert_eq!(repeated_removal, 0);
     assert_eq!(db.interaction_count("800".into()).await.unwrap(), 1);
 }
@@ -115,20 +124,19 @@ async fn removal_updates_the_added_record_instead_of_deleting_it() {
 #[tokio::test]
 async fn five_add_remove_cycles_preserve_five_distinct_reaction_records() {
     let db = MessageDatabase::in_memory().unwrap();
-    db.ingest_batch(vec![message("801", "five cycles")]).await.unwrap();
+    db.ingest_batch(vec![message("801", "five cycles")])
+        .await
+        .unwrap();
 
     let mut ids = Vec::new();
     for cycle in 0..5 {
         let added_at = format!("2026-12-02T12:01:{cycle:02}.000Z");
         let removed_at = format!("2026-12-02T12:02:{cycle:02}.000Z");
 
-        let hash = db.record_interaction(interaction(
-            "801",
-            "user-1",
-            "👍",
-            Some(&added_at),
-            false,
-        )).await.unwrap();
+        let hash = db
+            .record_interaction(interaction("801", "user-1", "👍", Some(&added_at), false))
+            .await
+            .unwrap();
         ids.push(hash);
 
         assert_eq!(
@@ -138,7 +146,9 @@ async fn five_add_remove_cycles_preserve_five_distinct_reaction_records() {
                 "user-1".into(),
                 false,
                 removed_at,
-            ).await.unwrap(),
+            )
+            .await
+            .unwrap(),
             1,
         );
     }
@@ -163,7 +173,9 @@ async fn five_add_remove_cycles_preserve_five_distinct_reaction_records() {
 #[tokio::test]
 async fn duplicate_add_delivery_is_idempotent_but_a_readd_gets_a_new_record() {
     let db = MessageDatabase::in_memory().unwrap();
-    db.ingest_batch(vec![message("802", "duplicate delivery")]).await.unwrap();
+    db.ingest_batch(vec![message("802", "duplicate delivery")])
+        .await
+        .unwrap();
 
     let first_event = interaction(
         "802",
@@ -185,17 +197,22 @@ async fn duplicate_add_delivery_is_idempotent_but_a_readd_gets_a_new_record() {
             "user-1".into(),
             false,
             "2026-12-02T12:02:00.000Z".into(),
-        ).await.unwrap(),
+        )
+        .await
+        .unwrap(),
         1,
     );
 
-    let second_hash = db.record_interaction(interaction(
-        "802",
-        "user-1",
-        "👍",
-        Some("2026-12-02T12:03:00.000Z"),
-        false,
-    )).await.unwrap();
+    let second_hash = db
+        .record_interaction(interaction(
+            "802",
+            "user-1",
+            "👍",
+            Some("2026-12-02T12:03:00.000Z"),
+            false,
+        ))
+        .await
+        .unwrap();
 
     assert_ne!(first_hash, second_hash);
     let history = db.interactions("802".into()).await.unwrap();
@@ -214,20 +231,50 @@ async fn duplicate_add_delivery_is_idempotent_but_a_readd_gets_a_new_record() {
 #[tokio::test]
 async fn removal_only_updates_the_matching_user_emoji_and_reaction_type() {
     let db = MessageDatabase::in_memory().unwrap();
-    db.ingest_batch(vec![message("803", "matching")]).await.unwrap();
+    db.ingest_batch(vec![message("803", "matching")])
+        .await
+        .unwrap();
 
-    let normal = db.record_interaction(interaction(
-        "803", "user-1", "👍", Some("2026-12-02T12:01:00.000Z"), false,
-    )).await.unwrap();
-    let burst = db.record_interaction(interaction(
-        "803", "user-1", "👍", Some("2026-12-02T12:01:01.000Z"), true,
-    )).await.unwrap();
-    let other_user = db.record_interaction(interaction(
-        "803", "user-2", "👍", Some("2026-12-02T12:01:02.000Z"), false,
-    )).await.unwrap();
-    let other_emoji = db.record_interaction(interaction(
-        "803", "user-1", "❤️", Some("2026-12-02T12:01:03.000Z"), false,
-    )).await.unwrap();
+    let normal = db
+        .record_interaction(interaction(
+            "803",
+            "user-1",
+            "👍",
+            Some("2026-12-02T12:01:00.000Z"),
+            false,
+        ))
+        .await
+        .unwrap();
+    let burst = db
+        .record_interaction(interaction(
+            "803",
+            "user-1",
+            "👍",
+            Some("2026-12-02T12:01:01.000Z"),
+            true,
+        ))
+        .await
+        .unwrap();
+    let other_user = db
+        .record_interaction(interaction(
+            "803",
+            "user-2",
+            "👍",
+            Some("2026-12-02T12:01:02.000Z"),
+            false,
+        ))
+        .await
+        .unwrap();
+    let other_emoji = db
+        .record_interaction(interaction(
+            "803",
+            "user-1",
+            "❤️",
+            Some("2026-12-02T12:01:03.000Z"),
+            false,
+        ))
+        .await
+        .unwrap();
 
     assert_eq!(
         db.remove_interaction(
@@ -236,14 +283,18 @@ async fn removal_only_updates_the_matching_user_emoji_and_reaction_type() {
             "user-1".into(),
             false,
             "2026-12-02T12:02:00.000Z".into(),
-        ).await.unwrap(),
+        )
+        .await
+        .unwrap(),
         1,
     );
 
     let history = db.interactions("803".into()).await.unwrap();
     assert_eq!(history.len(), 4);
-    let by_id: std::collections::HashMap<_, _> =
-        history.iter().map(|record| (record.hash.clone(), record)).collect();
+    let by_id: std::collections::HashMap<_, _> = history
+        .iter()
+        .map(|record| (record.hash.clone(), record))
+        .collect();
 
     assert!(by_id[&normal].removed);
     assert!(!by_id[&burst].removed);
@@ -254,15 +305,20 @@ async fn removal_only_updates_the_matching_user_emoji_and_reaction_type() {
 #[tokio::test]
 async fn removing_a_reaction_that_is_not_active_changes_nothing() {
     let db = MessageDatabase::in_memory().unwrap();
-    db.ingest_batch(vec![message("804", "unknown removal")]).await.unwrap();
+    db.ingest_batch(vec![message("804", "unknown removal")])
+        .await
+        .unwrap();
 
-    let changed = db.remove_interaction(
-        "804".into(),
-        "👍".into(),
-        "user-1".into(),
-        false,
-        "2026-12-02T12:02:00.000Z".into(),
-    ).await.unwrap();
+    let changed = db
+        .remove_interaction(
+            "804".into(),
+            "👍".into(),
+            "user-1".into(),
+            false,
+            "2026-12-02T12:02:00.000Z".into(),
+        )
+        .await
+        .unwrap();
 
     assert_eq!(changed, 0);
     assert!(db.interactions("804".into()).await.unwrap().is_empty());
@@ -271,15 +327,14 @@ async fn removing_a_reaction_that_is_not_active_changes_nothing() {
 #[tokio::test]
 async fn historical_reaction_snapshot_does_not_invent_an_addition_timestamp() {
     let db = MessageDatabase::in_memory().unwrap();
-    db.ingest_batch(vec![message("805", "historical snapshot")]).await.unwrap();
+    db.ingest_batch(vec![message("805", "historical snapshot")])
+        .await
+        .unwrap();
 
-    let hash = db.record_interaction(interaction(
-        "805",
-        "user-1",
-        "👍",
-        None,
-        false,
-    )).await.unwrap();
+    let hash = db
+        .record_interaction(interaction("805", "user-1", "👍", None, false))
+        .await
+        .unwrap();
 
     let history = db.interactions("805".into()).await.unwrap();
     assert_eq!(history.len(), 1);
@@ -295,8 +350,9 @@ async fn legacy_current_state_rows_are_migrated_without_losing_their_data() {
 
     {
         let connection = rusqlite::Connection::open(&path).unwrap();
-        connection.execute_batch(
-            "PRAGMA foreign_keys = ON;
+        connection
+            .execute_batch(
+                "PRAGMA foreign_keys = ON;
              CREATE TABLE message_metadata (
                  discord_message_id TEXT PRIMARY KEY NOT NULL,
                  guild_id TEXT,
@@ -336,8 +392,9 @@ async fn legacy_current_state_rows_are_migrated_without_losing_their_data() {
              ) VALUES (
                  'legacy-hash-123', 'legacy-message', '👍',
                  '2026-12-02T12:00:00.000Z', 'legacy-user', 0, 1
-             );"
-        ).unwrap();
+             );",
+            )
+            .unwrap();
     }
 
     let db = MessageDatabase::open(&path).unwrap();
@@ -358,11 +415,9 @@ async fn legacy_current_state_rows_are_migrated_without_losing_their_data() {
     // Migration retains the original hash as the new record's primary key.
     let connection = rusqlite::Connection::open(&path).unwrap();
 
-    let schema_version: i64 = connection.query_row(
-        "PRAGMA user_version",
-        [],
-        |row| row.get(0),
-    ).unwrap();
+    let schema_version: i64 = connection
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .unwrap();
     assert_eq!(schema_version, 2);
 
     drop(connection);
@@ -377,14 +432,19 @@ async fn reaction_history_survives_closing_and_reopening_the_database() {
 
     {
         let db = MessageDatabase::open(&path).unwrap();
-        db.ingest_batch(vec![message("806", "persistent reactions")]).await.unwrap();
-        first_hash = db.record_interaction(interaction(
-            "806",
-            "user-1",
-            "👍",
-            Some("2026-12-02T12:01:00.000Z"),
-            false,
-        )).await.unwrap();
+        db.ingest_batch(vec![message("806", "persistent reactions")])
+            .await
+            .unwrap();
+        first_hash = db
+            .record_interaction(interaction(
+                "806",
+                "user-1",
+                "👍",
+                Some("2026-12-02T12:01:00.000Z"),
+                false,
+            ))
+            .await
+            .unwrap();
 
         db.remove_interaction(
             "806".into(),
@@ -392,7 +452,9 @@ async fn reaction_history_survives_closing_and_reopening_the_database() {
             "user-1".into(),
             false,
             "2026-12-02T12:02:00.000Z".into(),
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
     }
 
     {
@@ -406,13 +468,16 @@ async fn reaction_history_survives_closing_and_reopening_the_database() {
             Some("2026-12-02T12:02:00.000Z"),
         );
 
-        let second_hash = db.record_interaction(interaction(
-            "806",
-            "user-1",
-            "👍",
-            Some("2026-12-02T12:03:00.000Z"),
-            false,
-        )).await.unwrap();
+        let second_hash = db
+            .record_interaction(interaction(
+                "806",
+                "user-1",
+                "👍",
+                Some("2026-12-02T12:03:00.000Z"),
+                false,
+            ))
+            .await
+            .unwrap();
         assert_ne!(first_hash, second_hash);
 
         let history = db.interactions("806".into()).await.unwrap();
@@ -427,7 +492,9 @@ async fn reaction_history_survives_closing_and_reopening_the_database() {
 #[tokio::test]
 async fn concurrent_duplicate_add_events_create_only_one_active_record() {
     let db = MessageDatabase::in_memory().unwrap();
-    db.ingest_batch(vec![message("807", "concurrent adds")]).await.unwrap();
+    db.ingest_batch(vec![message("807", "concurrent adds")])
+        .await
+        .unwrap();
 
     let first_db = db.clone();
     let second_db = db.clone();
@@ -448,13 +515,18 @@ async fn concurrent_duplicate_add_events_create_only_one_active_record() {
     let second = second.unwrap();
     assert_eq!(first, second);
     assert_eq!(db.interaction_count("807".into()).await.unwrap(), 1);
-    assert_eq!(db.interactions("807".into()).await.unwrap()[0].removed, false);
+    assert_eq!(
+        db.interactions("807".into()).await.unwrap()[0].removed,
+        false
+    );
 }
 
 #[tokio::test]
 async fn hostile_reaction_fields_are_stored_as_bound_data() {
     let db = MessageDatabase::in_memory().unwrap();
-    db.ingest_batch(vec![message("808", "message")]).await.unwrap();
+    db.ingest_batch(vec![message("808", "message")])
+        .await
+        .unwrap();
 
     let hostile = interaction(
         "808",

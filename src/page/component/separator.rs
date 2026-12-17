@@ -3,10 +3,15 @@ use crate::page::value::{IntoValue, Value};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Discord Separator spacing choices.
-pub enum SeparatorSpacing { Small, Large }
+pub enum SeparatorSpacing {
+    Small,
+    Large,
+}
 
 impl<T, D> IntoValue<SeparatorSpacing, T, D> for SeparatorSpacing {
-    fn into_value(self) -> Value<SeparatorSpacing, T, D> { Value::Static(self) }
+    fn into_value(self) -> Value<SeparatorSpacing, T, D> {
+        Value::Static(self)
+    }
 }
 
 /// Separator with render-time spacing and divider properties.

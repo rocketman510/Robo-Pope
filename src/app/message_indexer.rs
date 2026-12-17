@@ -208,7 +208,7 @@ impl MessageDatabase {
                  original INTEGER NOT NULL CHECK (original IN (0, 1))
              );
              CREATE INDEX IF NOT EXISTS message_registry_message_timestamp
-                 ON message_registry (discord_message_id, timestamp DESC);"
+                 ON message_registry (discord_message_id, timestamp DESC);",
         )?;
         initialize_message_interactions(&mut connection)?;
 
@@ -241,7 +241,8 @@ impl MessageDatabase {
         self.with_connection(move |connection| {
             use rusqlite::TransactionBehavior;
 
-            let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            let transaction =
+                connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let mut already_indexed = Vec::with_capacity(messages.len());
 
             // Read every pre-ingestion state before inserting any row. This
@@ -300,7 +301,8 @@ impl MessageDatabase {
 
             transaction.commit()?;
             Ok(already_indexed)
-        }).await
+        })
+        .await
     }
 
     pub async fn contains_message(&self, message_id: String) -> anyhow::Result<bool> {
@@ -313,32 +315,39 @@ impl MessageDatabase {
                 |row| row.get(0),
             )?;
             Ok(exists)
-        }).await
+        })
+        .await
     }
 
     pub async fn metadata(&self, message_id: String) -> anyhow::Result<Option<MessageMetadata>> {
         self.with_connection(move |connection| {
             use rusqlite::OptionalExtension;
-            connection.query_row(
-                "SELECT discord_message_id, guild_id, channel_id, timestamp, author_id,
+            connection
+                .query_row(
+                    "SELECT discord_message_id, guild_id, channel_id, timestamp, author_id,
                         author_nickname_at_time_of_send, author_username_at_time_of_send,
                         reply_to_id, bot, deleted_at
                  FROM message_metadata WHERE discord_message_id = ?1",
-                [&message_id],
-                |row| Ok(MessageMetadata {
-                    discord_message_id: row.get(0)?,
-                    guild_id: row.get(1)?,
-                    channel_id: row.get(2)?,
-                    timestamp: row.get(3)?,
-                    author_id: row.get(4)?,
-                    author_nickname_at_time_of_send: row.get(5)?,
-                    author_username_at_time_of_send: row.get(6)?,
-                    reply_to_id: row.get(7)?,
-                    bot: row.get(8)?,
-                    deleted_at: row.get(9)?,
-                }),
-            ).optional().map_err(Into::into)
-        }).await
+                    [&message_id],
+                    |row| {
+                        Ok(MessageMetadata {
+                            discord_message_id: row.get(0)?,
+                            guild_id: row.get(1)?,
+                            channel_id: row.get(2)?,
+                            timestamp: row.get(3)?,
+                            author_id: row.get(4)?,
+                            author_nickname_at_time_of_send: row.get(5)?,
+                            author_username_at_time_of_send: row.get(6)?,
+                            reply_to_id: row.get(7)?,
+                            bot: row.get(8)?,
+                            deleted_at: row.get(9)?,
+                        })
+                    },
+                )
+                .optional()
+                .map_err(Into::into)
+        })
+        .await
     }
 
     /// Appends an edit revision. Existing revisions are never overwritten.
@@ -361,15 +370,17 @@ impl MessageDatabase {
             )?;
             anyhow::ensure!(exists, "Cannot append a revision for an unknown message");
 
-            let latest: Option<(String, String, String)> = transaction.query_row(
-                "SELECT hash, timestamp, content
+            let latest: Option<(String, String, String)> = transaction
+                .query_row(
+                    "SELECT hash, timestamp, content
                  FROM message_registry
                  WHERE discord_message_id = ?1
                  ORDER BY timestamp DESC, rowid DESC
                  LIMIT 1",
-                [&message_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            ).optional()?;
+                    [&message_id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )
+                .optional()?;
 
             if let Some((hash, current_timestamp, current_content)) = latest {
                 if current_timestamp == timestamp && current_content == content {
@@ -379,31 +390,48 @@ impl MessageDatabase {
             }
 
             let hash = revision_hash(&message_id, &timestamp, &content, false);
-            insert_revision(&transaction, &hash, &message_id, &timestamp, &content, false)?;
+            insert_revision(
+                &transaction,
+                &hash,
+                &message_id,
+                &timestamp,
+                &content,
+                false,
+            )?;
             transaction.commit()?;
             Ok(hash)
-        }).await
+        })
+        .await
     }
 
-    pub async fn latest_revision(&self, message_id: String) -> anyhow::Result<Option<MessageRevision>> {
+    pub async fn latest_revision(
+        &self,
+        message_id: String,
+    ) -> anyhow::Result<Option<MessageRevision>> {
         self.with_connection(move |connection| {
             use rusqlite::OptionalExtension;
-            connection.query_row(
-                "SELECT hash, discord_message_id, timestamp, content, original
+            connection
+                .query_row(
+                    "SELECT hash, discord_message_id, timestamp, content, original
                  FROM message_registry
                  WHERE discord_message_id = ?1
                  ORDER BY timestamp DESC, rowid DESC
                  LIMIT 1",
-                [&message_id],
-                |row| Ok(MessageRevision {
-                    hash: row.get(0)?,
-                    discord_message_id: row.get(1)?,
-                    timestamp: row.get(2)?,
-                    content: row.get(3)?,
-                    original: row.get(4)?,
-                }),
-            ).optional().map_err(Into::into)
-        }).await
+                    [&message_id],
+                    |row| {
+                        Ok(MessageRevision {
+                            hash: row.get(0)?,
+                            discord_message_id: row.get(1)?,
+                            timestamp: row.get(2)?,
+                            content: row.get(3)?,
+                            original: row.get(4)?,
+                        })
+                    },
+                )
+                .optional()
+                .map_err(Into::into)
+        })
+        .await
     }
 
     /// Returns every recorded revision for a message in chronological order.
@@ -413,7 +441,7 @@ impl MessageDatabase {
                 "SELECT hash, discord_message_id, timestamp, content, original
                  FROM message_registry
                  WHERE discord_message_id = ?1
-                 ORDER BY timestamp ASC, rowid ASC"
+                 ORDER BY timestamp ASC, rowid ASC",
             )?;
             let rows = statement.query_map([&message_id], |row| {
                 Ok(MessageRevision {
@@ -430,7 +458,8 @@ impl MessageDatabase {
                 revisions.push(revision?);
             }
             Ok(revisions)
-        }).await
+        })
+        .await
     }
 
     pub async fn revision_count(&self, message_id: String) -> anyhow::Result<u64> {
@@ -441,7 +470,8 @@ impl MessageDatabase {
                 |row| row.get(0),
             )?;
             u64::try_from(count).map_err(Into::into)
-        }).await
+        })
+        .await
     }
 
     /// Records one observed reaction addition.
@@ -461,8 +491,9 @@ impl MessageDatabase {
             let transaction =
                 connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
 
-            let active_hash: Option<String> = transaction.query_row(
-                "SELECT hash
+            let active_hash: Option<String> = transaction
+                .query_row(
+                    "SELECT hash
                  FROM message_interactions
                  WHERE discord_message_id = ?1
                    AND react_emoji_id = ?2
@@ -471,14 +502,15 @@ impl MessageDatabase {
                    AND removed = 0
                  ORDER BY rowid DESC
                  LIMIT 1",
-                rusqlite::params![
-                    interaction.discord_message_id,
-                    interaction.react_emoji_id,
-                    interaction.react_user_id,
-                    interaction.is_super,
-                ],
-                |row| row.get(0),
-            ).optional()?;
+                    rusqlite::params![
+                        interaction.discord_message_id,
+                        interaction.react_emoji_id,
+                        interaction.react_user_id,
+                        interaction.is_super,
+                    ],
+                    |row| row.get(0),
+                )
+                .optional()?;
 
             if let Some(hash) = active_hash {
                 transaction.commit()?;
@@ -488,11 +520,8 @@ impl MessageDatabase {
             // The random nonce distinguishes separate additions, including
             // historical observations for which added_at is unknown. The
             // stable identity fields still participate in the XXH3 digest.
-            let nonce: String = transaction.query_row(
-                "SELECT lower(hex(randomblob(16)))",
-                [],
-                |row| row.get(0),
-            )?;
+            let nonce: String =
+                transaction.query_row("SELECT lower(hex(randomblob(16)))", [], |row| row.get(0))?;
             let hash = interaction_hash(&interaction, &nonce);
 
             transaction.execute(
@@ -514,7 +543,8 @@ impl MessageDatabase {
 
             transaction.commit()?;
             Ok(hash)
-        }).await
+        })
+        .await
     }
 
     /// Marks the matching active reaction as removed without deleting it.
@@ -547,18 +577,22 @@ impl MessageDatabase {
                 rusqlite::params![message_id, emoji_id, user_id, is_super, removed_at],
             )?;
             Ok(changed as u64)
-        }).await
+        })
+        .await
     }
 
     /// Returns the complete reaction history for a message in insertion order.
-    pub async fn interactions(&self, message_id: String) -> anyhow::Result<Vec<MessageInteractionRecord>> {
+    pub async fn interactions(
+        &self,
+        message_id: String,
+    ) -> anyhow::Result<Vec<MessageInteractionRecord>> {
         self.with_connection(move |connection| {
             let mut statement = connection.prepare(
                 "SELECT hash, discord_message_id, react_emoji_id, message_timestamp,
                         react_user_id, added_at, is_super, is_like, removed, removed_at
                  FROM message_interactions
                  WHERE discord_message_id = ?1
-                 ORDER BY rowid ASC"
+                 ORDER BY rowid ASC",
             )?;
             let rows = statement.query_map([&message_id], |row| {
                 Ok(MessageInteractionRecord {
@@ -580,7 +614,8 @@ impl MessageDatabase {
                 interactions.push(interaction?);
             }
             Ok(interactions)
-        }).await
+        })
+        .await
     }
 
     /// Counts every reaction addition ever recorded for a message.
@@ -592,7 +627,8 @@ impl MessageDatabase {
                 |row| row.get(0),
             )?;
             u64::try_from(count).map_err(Into::into)
-        }).await
+        })
+        .await
     }
 
     /// Marks a message deleted while retaining its metadata and all revisions.
@@ -605,13 +641,18 @@ impl MessageDatabase {
             )?;
             anyhow::ensure!(changed == 1, "Cannot mark an unknown message as deleted");
             Ok(())
-        }).await
+        })
+        .await
     }
 }
 
 fn revision_hash(message_id: &str, timestamp: &str, content: &str, original: bool) -> String {
     let mut bytes = Vec::with_capacity(message_id.len() + timestamp.len() + content.len() + 25);
-    for part in [message_id.as_bytes(), timestamp.as_bytes(), content.as_bytes()] {
+    for part in [
+        message_id.as_bytes(),
+        timestamp.as_bytes(),
+        content.as_bytes(),
+    ] {
         bytes.extend_from_slice(&(part.len() as u64).to_be_bytes());
         bytes.extend_from_slice(part);
     }
@@ -626,7 +667,11 @@ fn interaction_hash(interaction: &MessageInteractionInput, nonce: &str) -> Strin
         interaction.react_emoji_id.as_bytes(),
         interaction.message_timestamp.as_bytes(),
         interaction.react_user_id.as_bytes(),
-        interaction.added_at.as_deref().unwrap_or("<unknown>").as_bytes(),
+        interaction
+            .added_at
+            .as_deref()
+            .unwrap_or("<unknown>")
+            .as_bytes(),
         nonce.as_bytes(),
     ] {
         bytes.extend_from_slice(&(part.len() as u64).to_be_bytes());
@@ -637,9 +682,7 @@ fn interaction_hash(interaction: &MessageInteractionInput, nonce: &str) -> Strin
     format!("{:032x}", xxhash_rust::xxh3::xxh3_128(&bytes))
 }
 
-fn initialize_message_interactions(
-    connection: &mut rusqlite::Connection,
-) -> anyhow::Result<()> {
+fn initialize_message_interactions(connection: &mut rusqlite::Connection) -> anyhow::Result<()> {
     let table_exists: bool = connection.query_row(
         "SELECT EXISTS(
             SELECT 1 FROM sqlite_master
@@ -676,9 +719,8 @@ fn initialize_message_interactions(
         // unknown because Discord never supplied it in the old schema.
         let transaction =
             connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        transaction.execute_batch(
-            "ALTER TABLE message_interactions RENAME TO message_interactions_v1;"
-        )?;
+        transaction
+            .execute_batch("ALTER TABLE message_interactions RENAME TO message_interactions_v1;")?;
         create_message_interactions_table(&transaction)?;
         transaction.execute_batch(
             "INSERT INTO message_interactions (
@@ -688,7 +730,7 @@ fn initialize_message_interactions(
              SELECT hash, discord_message_id, react_emoji_id, timestamp,
                     react_user_id, NULL, is_super, is_like, 0, NULL
              FROM message_interactions_v1;
-             DROP TABLE message_interactions_v1;"
+             DROP TABLE message_interactions_v1;",
         )?;
         create_message_interaction_indexes(&transaction)?;
         transaction.pragma_update(None, "user_version", 2)?;
@@ -701,9 +743,7 @@ fn initialize_message_interactions(
     Ok(())
 }
 
-fn create_message_interactions_table(
-    connection: &rusqlite::Connection,
-) -> anyhow::Result<()> {
+fn create_message_interactions_table(connection: &rusqlite::Connection) -> anyhow::Result<()> {
     connection.execute_batch(
         "CREATE TABLE message_interactions (
             hash TEXT PRIMARY KEY NOT NULL,
@@ -721,14 +761,12 @@ fn create_message_interactions_table(
                 (removed = 0 AND removed_at IS NULL)
                 OR (removed = 1 AND removed_at IS NOT NULL)
             )
-        );"
+        );",
     )?;
     Ok(())
 }
 
-fn create_message_interaction_indexes(
-    connection: &rusqlite::Connection,
-) -> anyhow::Result<()> {
+fn create_message_interaction_indexes(connection: &rusqlite::Connection) -> anyhow::Result<()> {
     connection.execute_batch(
         "CREATE INDEX IF NOT EXISTS message_interactions_message_timestamp
              ON message_interactions (discord_message_id, message_timestamp DESC);
@@ -736,7 +774,7 @@ fn create_message_interaction_indexes(
              ON message_interactions (
                  discord_message_id, react_emoji_id, react_user_id, is_super
              )
-             WHERE removed = 0;"
+             WHERE removed = 0;",
     )?;
     Ok(())
 }
@@ -751,12 +789,14 @@ fn insert_revision(
 ) -> anyhow::Result<()> {
     use rusqlite::OptionalExtension;
 
-    let existing: Option<(String, String, String, bool)> = transaction.query_row(
-        "SELECT discord_message_id, timestamp, content, original
+    let existing: Option<(String, String, String, bool)> = transaction
+        .query_row(
+            "SELECT discord_message_id, timestamp, content, original
          FROM message_registry WHERE hash = ?1",
-        [hash],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
-    ).optional()?;
+            [hash],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?;
 
     match existing {
         Some(existing) => {
@@ -766,7 +806,10 @@ fn insert_revision(
                 content.to_owned(),
                 original,
             );
-            anyhow::ensure!(existing == requested, "XXH3-128 message revision hash collision");
+            anyhow::ensure!(
+                existing == requested,
+                "XXH3-128 message revision hash collision"
+            );
         }
         None => {
             transaction.execute(
@@ -779,7 +822,6 @@ fn insert_revision(
     }
     Ok(())
 }
-
 
 /// Summary of a historical indexing pass.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -816,14 +858,18 @@ impl MessageIndexer {
             let channels = match http.get_channels(guild_id).await {
                 Ok(channels) => channels,
                 Err(error) => {
-                    eprintln!("Message indexer: failed to list channels for guild {guild_id}: {error}");
+                    eprintln!(
+                        "Message indexer: failed to list channels for guild {guild_id}: {error}"
+                    );
                     report.guild_errors += 1;
                     continue;
                 }
             };
 
-            let mut message_channels: std::collections::BTreeMap<u64, (GenericChannelId, serenity::all::GuildId)> =
-                std::collections::BTreeMap::new();
+            let mut message_channels: std::collections::BTreeMap<
+                u64,
+                (GenericChannelId, serenity::all::GuildId),
+            > = std::collections::BTreeMap::new();
 
             for channel in &channels {
                 if channel.is_text_based() {
@@ -838,7 +884,9 @@ impl MessageIndexer {
                     }
                 }
                 Err(error) => {
-                    eprintln!("Message indexer: failed to list active threads for guild {guild_id}: {error}");
+                    eprintln!(
+                        "Message indexer: failed to list active threads for guild {guild_id}: {error}"
+                    );
                     report.guild_errors += 1;
                 }
             }
@@ -847,7 +895,10 @@ impl MessageIndexer {
             // Include public and private archived threads wherever Discord
             // permits the bot to enumerate them.
             for parent in &channels {
-                if !matches!(parent.base.kind, ChannelType::Text | ChannelType::News | ChannelType::Forum) {
+                if !matches!(
+                    parent.base.kind,
+                    ChannelType::Text | ChannelType::News | ChannelType::Forum
+                ) {
                     continue;
                 }
 
@@ -858,7 +909,10 @@ impl MessageIndexer {
                         }
                     }
                     Err(error) => {
-                        eprintln!("Message indexer: failed to list archived public threads for channel {}: {error}", parent.id);
+                        eprintln!(
+                            "Message indexer: failed to list archived public threads for channel {}: {error}",
+                            parent.id
+                        );
                         report.channel_errors += 1;
                     }
                 }
@@ -872,7 +926,10 @@ impl MessageIndexer {
                     Err(error) => {
                         // Discord requires Manage Threads to enumerate all private
                         // archives. Joined private archives are queried separately.
-                        eprintln!("Message indexer: could not enumerate all private archives for channel {}: {error}", parent.id);
+                        eprintln!(
+                            "Message indexer: could not enumerate all private archives for channel {}: {error}",
+                            parent.id
+                        );
                         report.channel_errors += 1;
                     }
                 }
@@ -884,7 +941,10 @@ impl MessageIndexer {
                         }
                     }
                     Err(error) => {
-                        eprintln!("Message indexer: failed to list joined archived private threads for channel {}: {error}", parent.id);
+                        eprintln!(
+                            "Message indexer: failed to list joined archived private threads for channel {}: {error}",
+                            parent.id
+                        );
                         report.channel_errors += 1;
                     }
                 }
@@ -895,7 +955,9 @@ impl MessageIndexer {
                 match self.index_channel(http, channel_id, parent_guild_id).await {
                     Ok(inserted) => report.messages_inserted += inserted,
                     Err(error) => {
-                        eprintln!("Message indexer: failed to index channel {channel_id}: {error:#}");
+                        eprintln!(
+                            "Message indexer: failed to index channel {channel_id}: {error:#}"
+                        );
                         report.channel_errors += 1;
                     }
                 }
@@ -958,7 +1020,9 @@ impl MessageIndexer {
             // response is therefore the oldest one and the next before cursor.
             let oldest_id = messages.last().expect("non-empty page").id;
             if before == Some(oldest_id) {
-                anyhow::bail!("Discord returned a repeated pagination cursor for channel {channel_id}");
+                anyhow::bail!(
+                    "Discord returned a repeated pagination cursor for channel {channel_id}"
+                );
             }
             before = Some(oldest_id);
 
@@ -972,7 +1036,6 @@ impl MessageIndexer {
     }
 }
 
-
 /// Records the active users in a historical reaction snapshot.
 async fn index_message_reactions(
     database: &MessageDatabase,
@@ -982,8 +1045,7 @@ async fn index_message_reactions(
     use serenity::all::ReactionTypes;
     use serenity::nonmax::NonMaxU8;
 
-    let page_limit = NonMaxU8::new(100)
-        .expect("100 is a valid Discord reaction-user page size");
+    let page_limit = NonMaxU8::new(100).expect("100 is a valid Discord reaction-user page size");
 
     for reaction in &message.reactions {
         for (reaction_type, count) in [
@@ -1014,10 +1076,7 @@ async fn index_message_reactions(
                 for user in &users {
                     // `as_data()` is percent-encoded for REST requests; persist the canonical emoji.
                     let emoji = reaction.reaction_type.to_string();
-                    let is_like = matches!(
-                        emoji.as_str(),
-                        "👍" | "👍🏻" | "👍🏼" | "👍🏽" | "👍🏾" | "👍🏿"
-                    );
+                    let is_like = matches!(emoji.as_str(), "👍" | "👍🏻" | "👍🏼" | "👍🏽" | "👍🏾" | "👍🏿");
 
                     database
                         .record_interaction(MessageInteractionInput {
@@ -1060,7 +1119,9 @@ pub fn message_to_input(
     message: &serenity::all::Message,
     guild_id: Option<serenity::all::GuildId>,
 ) -> MessageInput {
-    let nickname = message.member.as_ref()
+    let nickname = message
+        .member
+        .as_ref()
         .and_then(|member| member.nick.as_ref())
         .map(ToString::to_string);
 
@@ -1072,7 +1133,9 @@ pub fn message_to_input(
         author_id: message.author.id.to_string(),
         author_nickname_at_time_of_send: nickname,
         author_username_at_time_of_send: message.author.name.to_string(),
-        reply_to_id: message.message_reference.as_ref()
+        reply_to_id: message
+            .message_reference
+            .as_ref()
             .and_then(|reference| reference.message_id)
             .map(|id| id.to_string()),
         bot: message.author.bot(),
@@ -1088,15 +1151,21 @@ async fn archived_public_threads(
     let mut before = None;
 
     loop {
-        let page = http.get_channel_archived_public_threads(parent_id, before, Some(100)).await?;
+        let page = http
+            .get_channel_archived_public_threads(parent_id, before, Some(100))
+            .await?;
         if page.threads.is_empty() {
             break;
         }
 
-        let next_before = page.threads.last()
+        let next_before = page
+            .threads
+            .last()
             .and_then(|thread| thread.thread_metadata.archive_timestamp);
         if before.is_some() && next_before == before {
-            anyhow::bail!("Discord repeated archived-thread pagination cursor for channel {parent_id}");
+            anyhow::bail!(
+                "Discord repeated archived-thread pagination cursor for channel {parent_id}"
+            );
         }
         before = next_before;
         let has_more = page.has_more;
@@ -1118,15 +1187,21 @@ async fn archived_private_threads(
     let mut before = None;
 
     loop {
-        let page = http.get_channel_archived_private_threads(parent_id, before, Some(100)).await?;
+        let page = http
+            .get_channel_archived_private_threads(parent_id, before, Some(100))
+            .await?;
         if page.threads.is_empty() {
             break;
         }
 
-        let next_before = page.threads.last()
+        let next_before = page
+            .threads
+            .last()
             .and_then(|thread| thread.thread_metadata.archive_timestamp);
         if before.is_some() && next_before == before {
-            anyhow::bail!("Discord repeated archived-thread pagination cursor for channel {parent_id}");
+            anyhow::bail!(
+                "Discord repeated archived-thread pagination cursor for channel {parent_id}"
+            );
         }
         before = next_before;
         let has_more = page.has_more;
@@ -1148,15 +1223,21 @@ async fn joined_archived_private_threads(
     let mut before = None;
 
     loop {
-        let page = http.get_channel_joined_archived_private_threads(parent_id, before, Some(100)).await?;
+        let page = http
+            .get_channel_joined_archived_private_threads(parent_id, before, Some(100))
+            .await?;
         if page.threads.is_empty() {
             break;
         }
 
-        let next_before = page.threads.last()
+        let next_before = page
+            .threads
+            .last()
             .map(|thread| serenity::all::ChannelId::new(thread.id.get()));
         if before.is_some() && next_before == before {
-            anyhow::bail!("Discord repeated joined-private-thread pagination cursor for channel {parent_id}");
+            anyhow::bail!(
+                "Discord repeated joined-private-thread pagination cursor for channel {parent_id}"
+            );
         }
         before = next_before;
         let has_more = page.has_more;

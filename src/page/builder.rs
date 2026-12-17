@@ -1,25 +1,23 @@
 //! `Page<T>` builder and immutable `RegisteredPage<T, D>` typestate.
-use std::sync::Arc;
-use std::future::Future;
-use std::collections::HashSet;
-use anyhow::Context as _;
-use serenity::builder::{
-    CreateActionRow, CreateButton, CreateComponent, CreateContainer,
-    CreateContainerComponent, CreateFile, CreateMediaGallery,
-    CreateMediaGalleryItem, CreateSection, CreateSectionAccessory,
-    CreateSectionComponent, CreateSelectMenu, CreateSelectMenuKind,
-    CreateSelectMenuOption, CreateSeparator, CreateTextDisplay,
-    CreateThumbnail, CreateUnfurledMediaItem,
-};
-use serenity::all::ButtonStyle as SerenityButtonStyle;
-use serde::{Serialize, de::DeserializeOwned};
-use crate::app::{App, RenderCtx};
-use crate::app::store::{derive_custom_id, RoutingRecord};
 use super::component::*;
 use super::frame::Frame;
 use super::render::{RenderedComponent, RenderedMessage};
 use super::select::SelectMenu;
 use super::value::IntoValue;
+use crate::app::store::{RoutingRecord, derive_custom_id};
+use crate::app::{App, RenderCtx};
+use anyhow::Context as _;
+use serde::{Serialize, de::DeserializeOwned};
+use serenity::all::ButtonStyle as SerenityButtonStyle;
+use serenity::builder::{
+    CreateActionRow, CreateButton, CreateComponent, CreateContainer, CreateContainerComponent,
+    CreateFile, CreateMediaGallery, CreateMediaGalleryItem, CreateSection, CreateSectionAccessory,
+    CreateSectionComponent, CreateSelectMenu, CreateSelectMenuKind, CreateSelectMenuOption,
+    CreateSeparator, CreateTextDisplay, CreateThumbnail, CreateUnfurledMediaItem,
+};
+use std::collections::HashSet;
+use std::future::Future;
+use std::sync::Arc;
 
 /// Mutable builder for a reusable message definition.
 ///
@@ -44,7 +42,6 @@ pub struct RegisteredPage<T, D = Arc<()>> {
     pub(crate) definition: Arc<PageDefinition<T, D>>,
 }
 
-
 fn validate_execution_id(id: &str, ids: &mut HashSet<String>) -> anyhow::Result<()> {
     anyhow::ensure!(!id.trim().is_empty(), "Execution ID must not be empty");
     anyhow::ensure!(ids.insert(id.to_owned()), "Duplicate execution ID: {id}");
@@ -60,7 +57,13 @@ fn validate_component_ids<T, D>(
     match component {
         Component::Button(button) => validate_execution_id(&button.id, execution_ids)?,
         Component::ButtonRow(row) => {
-            for slot in [&row.slots.0, &row.slots.1, &row.slots.2, &row.slots.3, &row.slots.4] {
+            for slot in [
+                &row.slots.0,
+                &row.slots.1,
+                &row.slots.2,
+                &row.slots.3,
+                &row.slots.4,
+            ] {
                 if let ButtonSlot::Button(button) = slot {
                     validate_execution_id(&button.id, execution_ids)?;
                 }
@@ -88,8 +91,11 @@ fn validate_component_ids<T, D>(
                 }
             }
         }
-        Component::Text(_) | Component::Separator(_) | Component::MediaGallery(_)
-        | Component::File(_) | Component::LinkButton(_) => {}
+        Component::Text(_)
+        | Component::Separator(_)
+        | Component::MediaGallery(_)
+        | Component::File(_)
+        | Component::LinkButton(_) => {}
     }
     Ok(())
 }
@@ -109,9 +115,13 @@ fn static_component_count<T, D>(component: &Component<T, D>) -> usize {
             1 + text_count + if section.accessory.is_some() { 1 } else { 0 }
         }
         C::Container(container) => {
-            1 + container.children.iter().map(|child| match child {
-                ContainerItem::Component(component) => static_component_count(component),
-            }).sum::<usize>()
+            1 + container
+                .children
+                .iter()
+                .map(|child| match child {
+                    ContainerItem::Component(component) => static_component_count(component),
+                })
+                .sum::<usize>()
         }
         C::Text(_) | C::Separator(_) | C::MediaGallery(_) | C::File(_) => 1,
     }
@@ -148,7 +158,13 @@ where
     match component {
         Component::Button(button) => button.execution.register(app, definition_id)?,
         Component::ButtonRow(row) => {
-            for slot in [&row.slots.0, &row.slots.1, &row.slots.2, &row.slots.3, &row.slots.4] {
+            for slot in [
+                &row.slots.0,
+                &row.slots.1,
+                &row.slots.2,
+                &row.slots.3,
+                &row.slots.4,
+            ] {
                 if let ButtonSlot::Button(button) = slot {
                     register_one_execution(&button.execution, app, definition_id, frame_data)?;
                 }
@@ -160,11 +176,21 @@ where
             }
         }
         Component::Select(menu) => match menu {
-            SelectMenu::String(menu) => register_one_execution(&menu.execution, app, definition_id, frame_data)?,
-            SelectMenu::User(menu) => register_one_execution(&menu.execution, app, definition_id, frame_data)?,
-            SelectMenu::Role(menu) => register_one_execution(&menu.execution, app, definition_id, frame_data)?,
-            SelectMenu::Mentionable(menu) => register_one_execution(&menu.execution, app, definition_id, frame_data)?,
-            SelectMenu::Channel(menu) => register_one_execution(&menu.execution, app, definition_id, frame_data)?,
+            SelectMenu::String(menu) => {
+                register_one_execution(&menu.execution, app, definition_id, frame_data)?
+            }
+            SelectMenu::User(menu) => {
+                register_one_execution(&menu.execution, app, definition_id, frame_data)?
+            }
+            SelectMenu::Role(menu) => {
+                register_one_execution(&menu.execution, app, definition_id, frame_data)?
+            }
+            SelectMenu::Mentionable(menu) => {
+                register_one_execution(&menu.execution, app, definition_id, frame_data)?
+            }
+            SelectMenu::Channel(menu) => {
+                register_one_execution(&menu.execution, app, definition_id, frame_data)?
+            }
         },
         Component::Container(container) => {
             for child in &container.children {
@@ -173,12 +199,14 @@ where
                 }
             }
         }
-        Component::Text(_) | Component::Separator(_) | Component::MediaGallery(_)
-        | Component::File(_) | Component::LinkButton(_) => {}
+        Component::Text(_)
+        | Component::Separator(_)
+        | Component::MediaGallery(_)
+        | Component::File(_)
+        | Component::LinkButton(_) => {}
     }
     Ok(())
 }
-
 
 fn page_frame_resolver<T, D>(
     definition: Arc<PageDefinition<T, D>>,
@@ -207,10 +235,9 @@ where
                 if let PageItem::Frame(frame) = item {
                     let elements = (frame.resolver)(ctx.clone(), data.clone())
                         .await
-                        .with_context(|| format!(
-                            "Resolving Frame callbacks for Page '{}'",
-                            definition.id
-                        ))?;
+                        .with_context(|| {
+                            format!("Resolving Frame callbacks for Page '{}'", definition.id)
+                        })?;
                     validate_frame_elements(&elements, &mut execution_ids)?;
                     resolved_frames.push(elements);
                 }
@@ -234,34 +261,50 @@ where
 impl<T, D> Page<T, D> {
     /// Starts a Page definition with a globally unique application-wide ID.
     pub fn new(id: impl Into<String>) -> Self {
-        Self { id:id.into(), items:Vec::new() }
+        Self {
+            id: id.into(),
+            items: Vec::new(),
+        }
     }
     /// Returns the developer-defined Page ID.
-    pub fn id(&self) -> &str { &self.id }
+    pub fn id(&self) -> &str {
+        &self.id
+    }
     /// Appends a Text Display. Its content may be static or resolved at render time.
     pub fn add_text<V: IntoValue<String, T, D>>(mut self, value: V) -> Self {
-        self.items.push(PageItem::Component(Component::Text(Text::new(value))));
+        self.items
+            .push(PageItem::Component(Component::Text(Text::new(value))));
         self
     }
     /// Appends a Section with one to three Text Display slots and one optional accessory.
     pub fn add_section(mut self, value: Section<T, D>) -> Self {
-        self.items.push(PageItem::Component(Component::Section(value))); self
+        self.items
+            .push(PageItem::Component(Component::Section(value)));
+        self
     }
     /// Appends a Container while preserving the order of its children.
     pub fn add_container(mut self, value: Container<T, D>) -> Self {
-        self.items.push(PageItem::Component(Component::Container(value))); self
+        self.items
+            .push(PageItem::Component(Component::Container(value)));
+        self
     }
     /// Appends a Separator with dynamic spacing and divider properties.
     pub fn add_separator(mut self, value: Separator<T, D>) -> Self {
-        self.items.push(PageItem::Component(Component::Separator(value))); self
+        self.items
+            .push(PageItem::Component(Component::Separator(value)));
+        self
     }
     /// Appends an interactive Button with an explicit execution callback.
     pub fn add_button(mut self, value: Button<T, D>) -> Self {
-        self.items.push(PageItem::Component(Component::Button(value))); self
+        self.items
+            .push(PageItem::Component(Component::Button(value)));
+        self
     }
     /// Appends a URL button. Link buttons do not create interaction executions.
     pub fn add_link_button(mut self, value: LinkButton<T, D>) -> Self {
-        self.items.push(PageItem::Component(Component::LinkButton(value))); self
+        self.items
+            .push(PageItem::Component(Component::LinkButton(value)));
+        self
     }
     /// Appends an Action Row with up to five fixed Button slots.
     pub fn add_button_row<A, B, C, SlotD, SlotE>(mut self, slots: (A, B, C, SlotD, SlotE)) -> Self
@@ -279,20 +322,28 @@ impl<T, D> Page<T, D> {
             slots.3.into(),
             slots.4.into(),
         );
-        self.items.push(PageItem::Component(Component::ButtonRow(ButtonRow::new(slots))));
+        self.items
+            .push(PageItem::Component(Component::ButtonRow(ButtonRow::new(
+                slots,
+            ))));
         self
     }
     /// Appends one String, User, Role, Mentionable, or Channel Select menu.
     pub fn add_selection_menu<M: Into<SelectMenu<T, D>>>(mut self, value: M) -> Self {
-        self.items.push(PageItem::Component(Component::Select(value.into()))); self
+        self.items
+            .push(PageItem::Component(Component::Select(value.into())));
+        self
     }
     /// Appends a Media Gallery containing at most ten media items.
     pub fn add_gallery(mut self, value: MediaGallery<T, D>) -> Self {
-        self.items.push(PageItem::Component(Component::MediaGallery(value))); self
+        self.items
+            .push(PageItem::Component(Component::MediaGallery(value)));
+        self
     }
     /// Appends a reference to an attachment included in the outgoing message.
     pub fn add_file(mut self, value: File) -> Self {
-        self.items.push(PageItem::Component(Component::File(value))); self
+        self.items.push(PageItem::Component(Component::File(value)));
+        self
     }
     /// Appends a dynamic region whose elements are resolved when the Page renders.
     pub fn add_frame<F, Fut>(mut self, resolver: F) -> Self
@@ -310,13 +361,17 @@ impl<T, D> Page<T, D> {
     pub fn register(self, app: &App<D>) -> anyhow::Result<RegisteredPage<T, D>>
     where
         D: Clone + Send + Sync + 'static,
-        T: Serialize + DeserializeOwned + Send + Sync + 'static
+        T: Serialize + DeserializeOwned + Send + Sync + 'static,
     {
         anyhow::ensure!(!self.id.trim().is_empty(), "Page ID must not be empty");
-        let static_count = self.items.iter().map(|item| match item {
-            PageItem::Component(component) => static_component_count(component),
-            PageItem::Frame(_) => 0,
-        }).sum::<usize>();
+        let static_count = self
+            .items
+            .iter()
+            .map(|item| match item {
+                PageItem::Component(component) => static_component_count(component),
+                PageItem::Frame(_) => 0,
+            })
+            .sum::<usize>();
         anyhow::ensure!(
             static_count <= super::limits::MESSAGE_MAX_COMPONENTS,
             "Page '{}' contains {} static message components; maximum is {}",
@@ -345,12 +400,16 @@ impl<T, D> Page<T, D> {
             id: self.id,
             items: self.items,
         });
-        if definition.items.iter().any(|item| matches!(item, PageItem::Frame(_))) {
+        if definition
+            .items
+            .iter()
+            .any(|item| matches!(item, PageItem::Frame(_)))
+        {
             let resolver = page_frame_resolver(definition.clone());
-            if let Err(error) = app.executions.insert_frame_resolver(
-                definition.id.clone(),
-                resolver,
-            ) {
+            if let Err(error) = app
+                .executions
+                .insert_frame_resolver(definition.id.clone(), resolver)
+            {
                 app.executions.remove_definition(&definition.id);
                 app.release_definition_id(&definition.id);
                 return Err(error);
@@ -365,7 +424,6 @@ impl<T, D> Page<T, D> {
     }
 }
 
-
 #[derive(Debug, Clone, Copy, Default)]
 struct ComponentBudget {
     total_components: usize,
@@ -376,8 +434,12 @@ struct ComponentBudget {
 fn add_budgets(left: ComponentBudget, right: ComponentBudget) -> ComponentBudget {
     ComponentBudget {
         total_components: left.total_components.saturating_add(right.total_components),
-        text_display_chars: left.text_display_chars.saturating_add(right.text_display_chars),
-        direct_container_children: left.direct_container_children.max(right.direct_container_children),
+        text_display_chars: left
+            .text_display_chars
+            .saturating_add(right.text_display_chars),
+        direct_container_children: left
+            .direct_container_children
+            .max(right.direct_container_children),
     }
 }
 
@@ -439,9 +501,11 @@ where
     D: Clone + Send + Sync + 'static,
 {
     let label = super::value::resolve(&button.label, ctx.clone(), data.clone())
-        .await.context("Resolving Link Button label")?;
+        .await
+        .context("Resolving Link Button label")?;
     let url = super::value::resolve(&button.url, ctx.clone(), data.clone())
-        .await.context("Resolving Link Button URL")?;
+        .await
+        .context("Resolving Link Button URL")?;
     anyhow::ensure!(
         label.chars().count() <= super::limits::BUTTON_LABEL_MAX_CHARS,
         "Link Button label exceeds {} characters",
@@ -453,9 +517,11 @@ where
         super::limits::LINK_BUTTON_URL_MAX_CHARS
     );
     let emoji = super::value::resolve(&button.emoji, ctx.clone(), data.clone())
-        .await.context("Resolving Link Button emoji")?;
+        .await
+        .context("Resolving Link Button emoji")?;
     let disabled = super::value::resolve(&button.disabled, ctx.clone(), data.clone())
-        .await.context("Resolving Link Button disabled state")?;
+        .await
+        .context("Resolving Link Button disabled state")?;
 
     let mut rendered = CreateButton::new_link(url).label(label).disabled(disabled);
     if let Some(emoji) = emoji {
@@ -477,7 +543,8 @@ where
     D: Clone + Send + Sync + 'static,
 {
     let label = super::value::resolve(&button.label, ctx.clone(), data.clone())
-        .await.with_context(|| format!("Resolving label for Button '{}'", button.id))?;
+        .await
+        .with_context(|| format!("Resolving label for Button '{}'", button.id))?;
     anyhow::ensure!(
         label.chars().count() <= super::limits::BUTTON_LABEL_MAX_CHARS,
         "Button '{}' label exceeds {} characters",
@@ -485,14 +552,15 @@ where
         super::limits::BUTTON_LABEL_MAX_CHARS
     );
     let style = super::value::resolve(&button.style, ctx.clone(), data.clone())
-        .await.with_context(|| format!("Resolving style for Button '{}'", button.id))?;
+        .await
+        .with_context(|| format!("Resolving style for Button '{}'", button.id))?;
     let emoji = super::value::resolve(&button.emoji, ctx.clone(), data.clone())
-        .await.with_context(|| format!("Resolving emoji for Button '{}'", button.id))?;
+        .await
+        .with_context(|| format!("Resolving emoji for Button '{}'", button.id))?;
     let disabled = super::value::resolve(&button.disabled, ctx.clone(), data.clone())
-        .await.with_context(|| format!("Resolving disabled state for Button '{}'", button.id))?;
-    let custom_id = persist_button_execution(
-        button, definition_id, serialized_data, routes,
-    )?;
+        .await
+        .with_context(|| format!("Resolving disabled state for Button '{}'", button.id))?;
+    let custom_id = persist_button_execution(button, definition_id, serialized_data, routes)?;
 
     let serenity_style = match style {
         super::component::ButtonStyle::Primary => SerenityButtonStyle::Primary,
@@ -530,7 +598,8 @@ where
             let mut options = Vec::with_capacity(menu.options.len());
             for option in &menu.options {
                 let label = super::value::resolve(&option.label, ctx.clone(), data.clone())
-                    .await.context("Resolving String Select option label")?;
+                    .await
+                    .context("Resolving String Select option label")?;
                 anyhow::ensure!(
                     label.chars().count() <= super::limits::SELECT_OPTION_MAX_CHARS,
                     "String Select option label exceeds {} characters",
@@ -541,18 +610,18 @@ where
                     "String Select option value exceeds {} characters",
                     super::limits::SELECT_OPTION_MAX_CHARS
                 );
-                let disabled = super::value::resolve(
-                    &option.disabled, ctx.clone(), data.clone()
-                ).await.context("Resolving String Select option disabled state")?;
+                let disabled = super::value::resolve(&option.disabled, ctx.clone(), data.clone())
+                    .await
+                    .context("Resolving String Select option disabled state")?;
                 anyhow::ensure!(
                     !disabled,
                     "Discord String Select options do not support per-option disabled state"
                 );
                 let mut rendered = CreateSelectMenuOption::new(label, option.value.clone());
                 if let Some(description) = &option.description {
-                    let description = super::value::resolve(
-                        description, ctx.clone(), data.clone()
-                    ).await.context("Resolving String Select option description")?;
+                    let description = super::value::resolve(description, ctx.clone(), data.clone())
+                        .await
+                        .context("Resolving String Select option description")?;
                     anyhow::ensure!(
                         description.chars().count() <= super::limits::SELECT_OPTION_MAX_CHARS,
                         "String Select option description exceeds {} characters",
@@ -562,8 +631,11 @@ where
                 }
                 if let Some(emoji) = &option.emoji {
                     if let Some(emoji) = super::value::resolve(emoji, ctx.clone(), data.clone())
-                        .await.context("Resolving String Select option emoji")? {
-                        rendered = rendered.emoji(serenity::all::ReactionType::try_from(emoji.as_str())?);
+                        .await
+                        .context("Resolving String Select option emoji")?
+                    {
+                        rendered =
+                            rendered.emoji(serenity::all::ReactionType::try_from(emoji.as_str())?);
                     }
                 }
                 options.push(rendered);
@@ -571,52 +643,74 @@ where
             (
                 menu.id.as_str(),
                 match &menu.placeholder {
-                    Some(value) => Some(super::value::resolve(value, ctx.clone(), data.clone())
-                        .await.context("Resolving String Select placeholder")?),
+                    Some(value) => Some(
+                        super::value::resolve(value, ctx.clone(), data.clone())
+                            .await
+                            .context("Resolving String Select placeholder")?,
+                    ),
                     None => None,
                 },
                 super::value::resolve(&menu.disabled, ctx.clone(), data.clone())
-                    .await.context("Resolving String Select disabled state")?,
+                    .await
+                    .context("Resolving String Select disabled state")?,
                 menu.min_values,
                 menu.max_values,
-                CreateSelectMenuKind::String { options: options.into() },
+                CreateSelectMenuKind::String {
+                    options: options.into(),
+                },
             )
         }
         M::User(menu) => (
             menu.id.as_str(),
             match &menu.placeholder {
-                Some(value) => Some(super::value::resolve(value, ctx.clone(), data.clone())
-                    .await.context("Resolving User Select placeholder")?),
+                Some(value) => Some(
+                    super::value::resolve(value, ctx.clone(), data.clone())
+                        .await
+                        .context("Resolving User Select placeholder")?,
+                ),
                 None => None,
             },
             super::value::resolve(&menu.disabled, ctx.clone(), data.clone())
-                .await.context("Resolving User Select disabled state")?,
+                .await
+                .context("Resolving User Select disabled state")?,
             menu.min_values,
             menu.max_values,
-            CreateSelectMenuKind::User { default_users: None },
+            CreateSelectMenuKind::User {
+                default_users: None,
+            },
         ),
         M::Role(menu) => (
             menu.id.as_str(),
             match &menu.placeholder {
-                Some(value) => Some(super::value::resolve(value, ctx.clone(), data.clone())
-                    .await.context("Resolving Role Select placeholder")?),
+                Some(value) => Some(
+                    super::value::resolve(value, ctx.clone(), data.clone())
+                        .await
+                        .context("Resolving Role Select placeholder")?,
+                ),
                 None => None,
             },
             super::value::resolve(&menu.disabled, ctx.clone(), data.clone())
-                .await.context("Resolving Role Select disabled state")?,
+                .await
+                .context("Resolving Role Select disabled state")?,
             menu.min_values,
             menu.max_values,
-            CreateSelectMenuKind::Role { default_roles: None },
+            CreateSelectMenuKind::Role {
+                default_roles: None,
+            },
         ),
         M::Mentionable(menu) => (
             menu.id.as_str(),
             match &menu.placeholder {
-                Some(value) => Some(super::value::resolve(value, ctx.clone(), data.clone())
-                    .await.context("Resolving Mentionable Select placeholder")?),
+                Some(value) => Some(
+                    super::value::resolve(value, ctx.clone(), data.clone())
+                        .await
+                        .context("Resolving Mentionable Select placeholder")?,
+                ),
                 None => None,
             },
             super::value::resolve(&menu.disabled, ctx.clone(), data.clone())
-                .await.context("Resolving Mentionable Select disabled state")?,
+                .await
+                .context("Resolving Mentionable Select disabled state")?,
             menu.min_values,
             menu.max_values,
             CreateSelectMenuKind::Mentionable {
@@ -627,12 +721,16 @@ where
         M::Channel(menu) => (
             menu.id.as_str(),
             match &menu.placeholder {
-                Some(value) => Some(super::value::resolve(value, ctx.clone(), data.clone())
-                    .await.context("Resolving Channel Select placeholder")?),
+                Some(value) => Some(
+                    super::value::resolve(value, ctx.clone(), data.clone())
+                        .await
+                        .context("Resolving Channel Select placeholder")?,
+                ),
                 None => None,
             },
             super::value::resolve(&menu.disabled, ctx.clone(), data.clone())
-                .await.context("Resolving Channel Select disabled state")?,
+                .await
+                .context("Resolving Channel Select disabled state")?,
             menu.min_values,
             menu.max_values,
             CreateSelectMenuKind::Channel {
@@ -654,9 +752,7 @@ where
         );
     }
 
-    let custom_id = persist_select_execution(
-        execution_id, definition_id, serialized_data, routes,
-    )?;
+    let custom_id = persist_select_execution(execution_id, definition_id, serialized_data, routes)?;
     let mut rendered = CreateSelectMenu::new(custom_id, kind).disabled(disabled);
     if let Some(placeholder) = placeholder {
         rendered = rendered.placeholder(placeholder);
@@ -692,11 +788,13 @@ where
     let mut items = Vec::with_capacity(gallery.items.len());
     for item in &gallery.items {
         let url = super::value::resolve(&item.url, ctx.clone(), data.clone())
-            .await.context("Resolving Media Gallery URL")?;
+            .await
+            .context("Resolving Media Gallery URL")?;
         let description = match &item.description {
             Some(value) => {
                 let description = super::value::resolve(value, ctx.clone(), data.clone())
-                    .await.context("Resolving Media Gallery description")?;
+                    .await
+                    .context("Resolving Media Gallery description")?;
                 anyhow::ensure!(
                     description.chars().count() <= 1_024,
                     "Media Gallery item description exceeds 1024 characters"
@@ -706,7 +804,8 @@ where
             None => None,
         };
         let spoiler = super::value::resolve(&item.spoiler, ctx.clone(), data.clone())
-            .await.context("Resolving Media Gallery spoiler state")?;
+            .await
+            .context("Resolving Media Gallery spoiler state")?;
         let mut rendered = CreateMediaGalleryItem::new(CreateUnfurledMediaItem::new(url));
         if let Some(description) = description {
             rendered = rendered.description(description);
@@ -752,30 +851,47 @@ where
         D: Clone + Send + Sync + 'static,
     {
         let (rendered, child_budget) = Box::pin(render_component(
-            component, app, ctx, data, serialized_data, definition_id,
-            execution_ids, routes,
-        )).await?;
+            component,
+            app,
+            ctx,
+            data,
+            serialized_data,
+            definition_id,
+            execution_ids,
+            routes,
+        ))
+        .await?;
         let rendered_count = rendered.len();
         for part in rendered {
             let child = match part.component {
                 CreateComponent::ActionRow(row) => CreateContainerComponent::ActionRow(row),
                 CreateComponent::Section(section) => CreateContainerComponent::Section(section),
                 CreateComponent::TextDisplay(text) => CreateContainerComponent::TextDisplay(text),
-                CreateComponent::MediaGallery(gallery) => CreateContainerComponent::MediaGallery(gallery),
+                CreateComponent::MediaGallery(gallery) => {
+                    CreateContainerComponent::MediaGallery(gallery)
+                }
                 CreateComponent::File(file) => CreateContainerComponent::File(file),
-                CreateComponent::Separator(separator) => CreateContainerComponent::Separator(separator),
-                CreateComponent::Container(_) => anyhow::bail!(
-                    "Discord does not allow a Container inside another Container"
-                ),
-                CreateComponent::Label(_) => anyhow::bail!(
-                    "Labels cannot be rendered inside a message Container"
-                ),
+                CreateComponent::Separator(separator) => {
+                    CreateContainerComponent::Separator(separator)
+                }
+                CreateComponent::Container(_) => {
+                    anyhow::bail!("Discord does not allow a Container inside another Container")
+                }
+                CreateComponent::Label(_) => {
+                    anyhow::bail!("Labels cannot be rendered inside a message Container")
+                }
             };
             children.push(child);
         }
-        budget.total_components = budget.total_components.saturating_add(child_budget.total_components);
-        budget.text_display_chars = budget.text_display_chars.saturating_add(child_budget.text_display_chars);
-        budget.direct_container_children = budget.direct_container_children.saturating_add(rendered_count);
+        budget.total_components = budget
+            .total_components
+            .saturating_add(child_budget.total_components);
+        budget.text_display_chars = budget
+            .text_display_chars
+            .saturating_add(child_budget.text_display_chars);
+        budget.direct_container_children = budget
+            .direct_container_children
+            .saturating_add(rendered_count);
         Ok(())
     }
 
@@ -783,9 +899,18 @@ where
         match item {
             ContainerItem::Component(component) => {
                 append_component(
-                    component, &mut children, &mut budget, app, ctx, data, serialized_data,
-                    definition_id, execution_ids, routes,
-                ).await?;
+                    component,
+                    &mut children,
+                    &mut budget,
+                    app,
+                    ctx,
+                    data,
+                    serialized_data,
+                    definition_id,
+                    execution_ids,
+                    routes,
+                )
+                .await?;
             }
         }
     }
@@ -793,13 +918,15 @@ where
     anyhow::ensure!(
         children.len() <= super::limits::CONTAINER_MAX_DIRECT_CHILDREN,
         "Rendered Container has {} direct children; maximum is {}",
-        children.len(), super::limits::CONTAINER_MAX_DIRECT_CHILDREN
+        children.len(),
+        super::limits::CONTAINER_MAX_DIRECT_CHILDREN
     );
     let direct_child_count = children.len();
     let mut rendered = CreateContainer::new(children);
     if let Some(accent) = &container.accent_color {
         let accent = super::value::resolve(accent, ctx.clone(), data.clone())
-            .await.context("Resolving Container accent color")?;
+            .await
+            .context("Resolving Container accent color")?;
         rendered = rendered.accent_color(serenity::model::prelude::Colour::new(accent));
     }
     rendered = rendered.spoiler(container.spoiler);
@@ -832,7 +959,8 @@ where
     match component {
         C::Text(text) => {
             let content = super::value::resolve(&text.content, ctx.clone(), data.clone())
-                .await.context("Resolving Text Display content")?;
+                .await
+                .context("Resolving Text Display content")?;
             let chars = content.chars().count();
             anyhow::ensure!(
                 chars <= super::limits::MESSAGE_MAX_TEXT_DISPLAY_CHARS,
@@ -841,30 +969,55 @@ where
             );
             Ok((
                 vec![RenderedComponent {
-                    component: CreateComponent::TextDisplay(CreateTextDisplay::new(content).into_owned()),
+                    component: CreateComponent::TextDisplay(
+                        CreateTextDisplay::new(content).into_owned(),
+                    ),
                 }],
-                ComponentBudget { total_components: 1, text_display_chars: chars, direct_container_children: 0 },
+                ComponentBudget {
+                    total_components: 1,
+                    text_display_chars: chars,
+                    direct_container_children: 0,
+                },
             ))
         }
         C::Button(button) => {
-            let rendered = render_button(
-                button, ctx, data, definition_id, serialized_data, routes,
-            ).await?;
+            let rendered =
+                render_button(button, ctx, data, definition_id, serialized_data, routes).await?;
             Ok((
                 vec![RenderedComponent {
-                    component: CreateComponent::ActionRow(CreateActionRow::buttons(vec![rendered]).into()),
+                    component: CreateComponent::ActionRow(
+                        CreateActionRow::buttons(vec![rendered]).into(),
+                    ),
                 }],
-                ComponentBudget { total_components: 2, text_display_chars: 0, direct_container_children: 0 },
+                ComponentBudget {
+                    total_components: 2,
+                    text_display_chars: 0,
+                    direct_container_children: 0,
+                },
             ))
         }
         C::ButtonRow(row) => {
             let mut buttons = Vec::with_capacity(row.populated());
-            for slot in [&row.slots.0, &row.slots.1, &row.slots.2, &row.slots.3, &row.slots.4] {
+            for slot in [
+                &row.slots.0,
+                &row.slots.1,
+                &row.slots.2,
+                &row.slots.3,
+                &row.slots.4,
+            ] {
                 match slot {
                     super::component::ButtonSlot::Button(button) => {
-                        buttons.push(render_button(
-                            button, ctx, data, definition_id, serialized_data, routes,
-                        ).await?);
+                        buttons.push(
+                            render_button(
+                                button,
+                                ctx,
+                                data,
+                                definition_id,
+                                serialized_data,
+                                routes,
+                            )
+                            .await?,
+                        );
                     }
                     super::component::ButtonSlot::LinkButton(button) => {
                         buttons.push(render_link_button(button, ctx, data).await?);
@@ -878,16 +1031,26 @@ where
                 vec![RenderedComponent {
                     component: CreateComponent::ActionRow(CreateActionRow::buttons(buttons).into()),
                 }],
-                ComponentBudget { total_components: 1 + count, text_display_chars: 0, direct_container_children: 0 },
+                ComponentBudget {
+                    total_components: 1 + count,
+                    text_display_chars: 0,
+                    direct_container_children: 0,
+                },
             ))
         }
         C::LinkButton(button) => {
             let rendered = render_link_button(button, ctx, data).await?;
             Ok((
                 vec![RenderedComponent {
-                    component: CreateComponent::ActionRow(CreateActionRow::buttons(vec![rendered]).into()),
+                    component: CreateComponent::ActionRow(
+                        CreateActionRow::buttons(vec![rendered]).into(),
+                    ),
                 }],
-                ComponentBudget { total_components: 2, text_display_chars: 0, direct_container_children: 0 },
+                ComponentBudget {
+                    total_components: 2,
+                    text_display_chars: 0,
+                    direct_container_children: 0,
+                },
             ))
         }
         C::Section(section) => {
@@ -899,10 +1062,11 @@ where
             for slot in [&section.text.0, &section.text.1, &section.text.2] {
                 if let Slot::Value(value) = slot {
                     let content = super::value::resolve(value, ctx.clone(), data.clone())
-                        .await.context("Resolving Section Text Display content")?;
+                        .await
+                        .context("Resolving Section Text Display content")?;
                     text_chars = text_chars.saturating_add(content.chars().count());
                     text_components.push(CreateSectionComponent::TextDisplay(
-                        CreateTextDisplay::new(content).into_owned()
+                        CreateTextDisplay::new(content).into_owned(),
                     ));
                 }
             }
@@ -918,25 +1082,28 @@ where
 
             let accessory = match &section.accessory {
                 Some(super::component::SectionAccessory::Button(button)) => {
-                    let button = render_button(
-                        button, ctx, data, definition_id, serialized_data, routes,
-                    ).await.with_context(|| "Rendering Section Button accessory")?;
+                    let button =
+                        render_button(button, ctx, data, definition_id, serialized_data, routes)
+                            .await
+                            .with_context(|| "Rendering Section Button accessory")?;
                     CreateSectionAccessory::Button(button)
                 }
                 Some(super::component::SectionAccessory::Thumbnail(thumbnail)) => {
-                    let url = super::value::resolve(
-                        &thumbnail.url, ctx.clone(), data.clone()
-                    ).await.context("Resolving Section Thumbnail URL")?;
+                    let url = super::value::resolve(&thumbnail.url, ctx.clone(), data.clone())
+                        .await
+                        .context("Resolving Section Thumbnail URL")?;
                     let description = match &thumbnail.description {
                         Some(value) => Some(
                             super::value::resolve(value, ctx.clone(), data.clone())
-                                .await.context("Resolving Section Thumbnail description")?
+                                .await
+                                .context("Resolving Section Thumbnail description")?,
                         ),
                         None => None,
                     };
-                    let spoiler = super::value::resolve(
-                        &thumbnail.spoiler, ctx.clone(), data.clone()
-                    ).await.context("Resolving Section Thumbnail spoiler state")?;
+                    let spoiler =
+                        super::value::resolve(&thumbnail.spoiler, ctx.clone(), data.clone())
+                            .await
+                            .context("Resolving Section Thumbnail spoiler state")?;
 
                     if let Some(description) = &description {
                         anyhow::ensure!(
@@ -953,9 +1120,7 @@ where
                     }
                     CreateSectionAccessory::Thumbnail(rendered.into_owned())
                 }
-                None => anyhow::bail!(
-                    "Section requires a Button or Thumbnail accessory"
-                ),
+                None => anyhow::bail!("Section requires a Button or Thumbnail accessory"),
             };
 
             let text_component_count = text_components.len();
@@ -970,11 +1135,20 @@ where
                     direct_container_children: 0,
                 },
             ))
-        },
+        }
         C::Container(container) => {
             let (rendered, budget) = render_container(
-                container, app, ctx, data, serialized_data, definition_id, execution_ids, routes,
-            ).await.context("Rendering Container")?;
+                container,
+                app,
+                ctx,
+                data,
+                serialized_data,
+                definition_id,
+                execution_ids,
+                routes,
+            )
+            .await
+            .context("Rendering Container")?;
             Ok((
                 vec![RenderedComponent {
                     component: CreateComponent::Container(rendered),
@@ -983,17 +1157,19 @@ where
             ))
         }
         C::Separator(separator) => {
-            let spacing = super::value::resolve(
-                &separator.spacing, ctx.clone(), data.clone()
-            ).await.context("Resolving Separator spacing")?;
-            let divider = super::value::resolve(
-                &separator.divider, ctx.clone(), data.clone()
-            ).await.context("Resolving Separator divider")?;
+            let spacing = super::value::resolve(&separator.spacing, ctx.clone(), data.clone())
+                .await
+                .context("Resolving Separator spacing")?;
+            let divider = super::value::resolve(&separator.divider, ctx.clone(), data.clone())
+                .await
+                .context("Resolving Separator divider")?;
             let spacing = match spacing {
-                super::component::SeparatorSpacing::Small =>
-                    serenity::model::prelude::SeparatorSpacingSize::Small,
-                super::component::SeparatorSpacing::Large =>
-                    serenity::model::prelude::SeparatorSpacingSize::Large,
+                super::component::SeparatorSpacing::Small => {
+                    serenity::model::prelude::SeparatorSpacingSize::Small
+                }
+                super::component::SeparatorSpacing::Large => {
+                    serenity::model::prelude::SeparatorSpacingSize::Large
+                }
             };
             let rendered = CreateSeparator::new().spacing(spacing).divider(divider);
             Ok((
@@ -1006,10 +1182,11 @@ where
                     direct_container_children: 0,
                 },
             ))
-        },
+        }
         C::MediaGallery(gallery) => {
             let rendered = render_media_gallery(gallery, ctx, data)
-                .await.context("Rendering Media Gallery")?;
+                .await
+                .context("Rendering Media Gallery")?;
             Ok((
                 vec![RenderedComponent {
                     component: CreateComponent::MediaGallery(rendered),
@@ -1025,18 +1202,17 @@ where
             let filename = file
                 .attachment_uri
                 .strip_prefix("attachment://")
-                .ok_or_else(|| anyhow::anyhow!(
-                    "File component requires a complete attachment:// URI"
-                ))?;
+                .ok_or_else(|| {
+                    anyhow::anyhow!("File component requires a complete attachment:// URI")
+                })?;
             anyhow::ensure!(
-                !filename.trim().is_empty()
-                    && !filename.contains('/')
-                    && !filename.contains('\\'),
+                !filename.trim().is_empty() && !filename.contains('/') && !filename.contains('\\'),
                 "File component requires an attachment URI with a filename and no path separators"
             );
-            let rendered = CreateFile::new(CreateUnfurledMediaItem::new(
-                file.attachment_uri.clone()
-            )).spoiler(file.spoiler).into_owned();
+            let rendered =
+                CreateFile::new(CreateUnfurledMediaItem::new(file.attachment_uri.clone()))
+                    .spoiler(file.spoiler)
+                    .into_owned();
             Ok((
                 vec![RenderedComponent {
                     component: CreateComponent::File(rendered),
@@ -1049,13 +1225,14 @@ where
             ))
         }
         C::Select(menu) => {
-            let rendered = render_select_menu(
-                menu, ctx, data, serialized_data, definition_id, routes,
-            ).await.context("Rendering Selection menu")?;
+            let rendered =
+                render_select_menu(menu, ctx, data, serialized_data, definition_id, routes)
+                    .await
+                    .context("Rendering Selection menu")?;
             Ok((
                 vec![RenderedComponent {
                     component: CreateComponent::ActionRow(
-                        CreateActionRow::select_menu(rendered).into()
+                        CreateActionRow::select_menu(rendered).into(),
                     ),
                 }],
                 ComponentBudget {
@@ -1064,7 +1241,7 @@ where
                     direct_container_children: 0,
                 },
             ))
-        },
+        }
     }
 }
 
@@ -1097,11 +1274,23 @@ where
     let mut rendered = Vec::new();
     let mut budget = ComponentBudget::default();
     for element in elements {
-        register_component_executions(&element.component, app, definition_id, Some(serialized_data))?;
+        register_component_executions(
+            &element.component,
+            app,
+            definition_id,
+            Some(serialized_data),
+        )?;
         let (mut parts, item_budget) = render_component(
-            &element.component, app, ctx, data, serialized_data, definition_id,
-            execution_ids, routes,
-        ).await?;
+            &element.component,
+            app,
+            ctx,
+            data,
+            serialized_data,
+            definition_id,
+            execution_ids,
+            routes,
+        )
+        .await?;
         rendered.append(&mut parts);
         budget = add_budgets(budget, item_budget);
     }
@@ -1128,19 +1317,34 @@ where
         match item {
             PageItem::Component(component) => {
                 let (mut parts, item_budget) = render_component(
-                    component, app, ctx, data, serialized_data, definition_id,
-                    execution_ids, routes,
-                ).await?;
+                    component,
+                    app,
+                    ctx,
+                    data,
+                    serialized_data,
+                    definition_id,
+                    execution_ids,
+                    routes,
+                )
+                .await?;
                 rendered.append(&mut parts);
                 budget = add_budgets(budget, item_budget);
             }
             PageItem::Frame(frame) => {
-                let elements = (frame.resolver)(ctx.clone(), data.clone()).await
+                let elements = (frame.resolver)(ctx.clone(), data.clone())
+                    .await
                     .context("Resolving Frame")?;
                 let (mut parts, item_budget) = render_frame_elements(
-                    &elements, app, ctx, data, serialized_data, definition_id,
-                    execution_ids, routes,
-                ).await?;
+                    &elements,
+                    app,
+                    ctx,
+                    data,
+                    serialized_data,
+                    definition_id,
+                    execution_ids,
+                    routes,
+                )
+                .await?;
                 rendered.append(&mut parts);
                 budget = add_budgets(budget, item_budget);
             }
@@ -1154,7 +1358,9 @@ where
     T: Serialize + DeserializeOwned + Send + Sync + 'static,
 {
     /// Returns the registered Page ID.
-    pub fn id(&self) -> &str { &self.definition.id }
+    pub fn id(&self) -> &str {
+        &self.definition.id
+    }
 
     /// Resolves the Page and its Frames once, validates the completed result,
     /// persists interaction routes, and returns exactly one message.
@@ -1177,11 +1383,17 @@ where
 
         let mut routes = Vec::new();
         let (components, budget) = render_page_items(
-            &self.definition.items, app, &ctx, &data, &serialized_data, self.id(),
-            &mut execution_ids, &mut routes,
-        ).await.with_context(|| format!(
-            "Expanding components and Frames for Page '{}'", self.id()
-        ))?;
+            &self.definition.items,
+            app,
+            &ctx,
+            &data,
+            &serialized_data,
+            self.id(),
+            &mut execution_ids,
+            &mut routes,
+        )
+        .await
+        .with_context(|| format!("Expanding components and Frames for Page '{}'", self.id()))?;
 
         validate_message_budget(budget)
             .with_context(|| format!("Validating Page '{}'", self.id()))?;
@@ -1189,11 +1401,18 @@ where
         // A failed property, Frame resolver, or limit check leaves no route records.
         for record in routes {
             let execution_id = record.execution_id.clone();
-            app.store().insert(record).await.with_context(|| format!(
-                "Persisting execution '{}' for Page '{}'", execution_id, self.id()
-            ))?;
+            app.store().insert(record).await.with_context(|| {
+                format!(
+                    "Persisting execution '{}' for Page '{}'",
+                    execution_id,
+                    self.id()
+                )
+            })?;
         }
 
-        Ok(RenderedMessage { components, attachments: Vec::new() })
+        Ok(RenderedMessage {
+            components,
+            attachments: Vec::new(),
+        })
     }
 }

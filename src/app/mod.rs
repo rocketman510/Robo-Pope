@@ -4,29 +4,37 @@ pub mod command_audit;
 pub mod context;
 pub mod database;
 pub mod error;
+pub mod executions;
 pub mod handler;
+pub mod interaction_failure;
 pub mod message_indexer;
 pub mod registry;
 pub mod router;
 pub mod store;
-pub mod executions;
 
 use std::collections::HashSet;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
-use serenity::all::Http;
+use executions::ExecutionRegistry;
 use registry::{ModalRegistry, PageRegistry};
 use router::InteractionRouter;
+use serenity::all::Http;
 use store::Store;
-use executions::ExecutionRegistry;
 
 pub use anyhow::{Context, Error, Result};
+pub use command::{
+    ChatInputCommand, CommandChoiceValue, CommandInput, CommandMessageTarget, CommandOption,
+    CommandOptionKind, CommandRegistry, CommandScope, CommandScopeSyncResult, CommandSyncReport,
+    CommandSyncTransport, CommandUserTarget, MessageCommand, RegisteredCommand,
+    SerenityCommandSyncTransport, UserCommand,
+};
+pub use command_audit::{
+    AuditInvocation, AuditOutcome, CommandAuditStore, CommandExecutionStatus, SqliteAuditStore,
+};
 pub use context::{Ctx, RenderCtx};
 pub use database::Database;
-pub use command::{ChatInputCommand, CommandChoiceValue, CommandInput, CommandMessageTarget, CommandOption, CommandOptionKind, CommandRegistry, CommandScope, CommandScopeSyncResult, CommandSyncReport, CommandSyncTransport, CommandUserTarget, MessageCommand, RegisteredCommand, SerenityCommandSyncTransport, UserCommand};
-pub use command_audit::{AuditInvocation, AuditOutcome, CommandAuditStore, CommandExecutionStatus, SqliteAuditStore};
 
 /// A boxed Send future used by asynchronous callback and Store interfaces.
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -47,6 +55,7 @@ pub struct App<D = Arc<()>> {
     /// Optional durable audit store. Command dispatch refuses to execute without one.
     pub(crate) audit_store: Option<Arc<dyn CommandAuditStore>>,
     pub(crate) http: Arc<Http>,
+    pub(crate) interaction_error_channel: Option<serenity::all::ChannelId>,
     pub(crate) router: InteractionRouter,
     pub(crate) executions: ExecutionRegistry<D>,
     definition_ids: Arc<Mutex<HashSet<String>>>,
@@ -62,6 +71,7 @@ impl<D: Clone> Clone for App<D> {
             commands: self.commands.clone(),
             audit_store: self.audit_store.clone(),
             http: self.http.clone(),
+            interaction_error_channel: self.interaction_error_channel,
             router: self.router.clone(),
             executions: self.executions.clone(),
             definition_ids: self.definition_ids.clone(),
@@ -80,6 +90,7 @@ impl<D> App<D> {
             commands: CommandRegistry::<D>::new(),
             audit_store: None,
             http,
+            interaction_error_channel: None,
             router: InteractionRouter::default(),
             executions: ExecutionRegistry::default(),
             definition_ids: Arc::new(Mutex::new(HashSet::new())),
@@ -88,19 +99,28 @@ impl<D> App<D> {
 
     /// Atomically reserves a Page or Modal ID in the shared namespace.
     pub(crate) fn reserve_definition_id(&self, id: &str) -> anyhow::Result<()> {
-        let mut ids = self.definition_ids.lock()
+        let mut ids = self
+            .definition_ids
+            .lock()
             .map_err(|_| anyhow::anyhow!("Definition ID registry lock was poisoned"))?;
-        anyhow::ensure!(ids.insert(id.to_owned()), "Page or Modal ID is already registered: {id}");
+        anyhow::ensure!(
+            ids.insert(id.to_owned()),
+            "Page or Modal ID is already registered: {id}"
+        );
         Ok(())
     }
 
     /// Releases a reservation when definition registration fails.
     pub(crate) fn release_definition_id(&self, id: &str) {
-        if let Ok(mut ids) = self.definition_ids.lock() { ids.remove(id); }
+        if let Ok(mut ids) = self.definition_ids.lock() {
+            ids.remove(id);
+        }
     }
 
     /// Borrows the Store used for persisted interaction execution records.
-    pub fn store(&self) -> &dyn Store { self.store.as_ref() }
+    pub fn store(&self) -> &dyn Store {
+        self.store.as_ref()
+    }
 
     /// Configures the durable database used to audit every command invocation.
     pub fn with_audit_store(mut self, store: Arc<dyn CommandAuditStore>) -> Self {
@@ -183,10 +203,7 @@ impl<D: Clone> App<D> {
     }
 
     /// Creates a render-time context tied to the typed App and definition ID.
-    pub fn render_context(
-        &self,
-        definition_id: impl Into<Arc<str>>,
-    ) -> RenderCtx<D> {
+    pub fn render_context(&self, definition_id: impl Into<Arc<str>>) -> RenderCtx<D> {
         RenderCtx::new(self.clone(), definition_id.into())
     }
 }

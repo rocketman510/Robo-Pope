@@ -1,9 +1,9 @@
-use std::collections::HashMap;
-use serde::Deserialize;
+use super::support::{TestData, app};
 use crate::page::{
     Modal, ModalInput, ModalOption, ModalSubmission, SubmittedValue, TextInputStyle,
 };
-use super::support::{app, TestData};
+use serde::Deserialize;
+use std::collections::HashMap;
 
 #[test]
 fn modal_builder_starts_with_its_developer_defined_id_and_title() {
@@ -18,8 +18,11 @@ fn modal_builder_starts_with_its_developer_defined_id_and_title() {
 fn modal_input_ids_are_the_keys_used_for_submitted_values() {
     // First-principles check: developers need stable input identifiers to read
     // fields after submission. This exercises the public add-input builder.
-    let modal = Modal::<TestData>::new("ticket")
-        .add_text_input("subject", "Subject", TextInputStyle::Short);
+    let modal = Modal::<TestData>::new("ticket").add_text_input(
+        "subject",
+        "Subject",
+        TextInputStyle::Short,
+    );
     assert!(matches!(&modal.inputs[0], ModalInput::Text(input) if input.id == "subject"));
 }
 
@@ -41,13 +44,16 @@ fn modal_typed_submit_callback_uses_serde_form_data() {
     // First-principles check: the typed callback should receive the developer's
     // Rust form type, avoiding manual field parsing in application code.
     #[derive(Deserialize)]
-    struct EditForm { username: String }
+    struct EditForm {
+        username: String,
+    }
 
-    let modal = Modal::<TestData>::new("edit-user")
-        .on_submit_typed(|_ctx, _data, form: EditForm| async move {
+    let modal = Modal::<TestData>::new("edit-user").on_submit_typed(
+        |_ctx, _data, form: EditForm| async move {
             let _username = form.username;
             Ok(())
-        });
+        },
+    );
     assert!(modal.submit.is_some());
 }
 
@@ -79,7 +85,10 @@ fn submission_accessor_rejects_missing_and_wrong_type_values() {
     // First-principles check: invalid or absent form values must be errors, never
     // invented defaults or silent coercions.
     let submission = ModalSubmission {
-        values: HashMap::from([("roles".into(), SubmittedValue::Strings(vec!["admin".into()]))]),
+        values: HashMap::from([(
+            "roles".into(),
+            SubmittedValue::Strings(vec!["admin".into()]),
+        )]),
     };
     assert!(submission.text("missing").is_err());
     assert!(submission.text("roles").is_err());
@@ -90,16 +99,28 @@ fn typed_submission_deserializes_by_input_id() {
     // First-principles check: Serde maps form IDs to struct fields. This verifies
     // the promised ergonomic alternative to hand-written extraction.
     #[derive(Debug, Deserialize, PartialEq, Eq)]
-    struct CreateTicket { subject: String, urgent: bool }
+    struct CreateTicket {
+        subject: String,
+        urgent: bool,
+    }
 
     let submission = ModalSubmission {
         values: HashMap::from([
-            ("subject".into(), SubmittedValue::Text("Access request".into())),
+            (
+                "subject".into(),
+                SubmittedValue::Text("Access request".into()),
+            ),
             ("urgent".into(), SubmittedValue::Boolean(true)),
         ]),
     };
     let form: CreateTicket = submission.deserialize().unwrap();
-    assert_eq!(form, CreateTicket { subject: "Access request".into(), urgent: true });
+    assert_eq!(
+        form,
+        CreateTicket {
+            subject: "Access request".into(),
+            urgent: true
+        }
+    );
 }
 
 #[test]

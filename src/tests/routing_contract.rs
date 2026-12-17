@@ -1,6 +1,6 @@
-use crate::app::store::{derive_custom_id, RoutingRecord, Store};
+use super::support::{TestData, app, component_interaction};
+use crate::app::store::{RoutingRecord, Store, derive_custom_id};
 use crate::page::{Button, ButtonStyle, Modal, ModalSubmission, Page};
-use super::support::{app, component_interaction, TestData};
 
 #[tokio::test]
 async fn unknown_component_custom_id_returns_a_routing_error() {
@@ -21,14 +21,12 @@ async fn stored_data_that_cannot_be_deserialized_returns_a_routing_error() {
     let app = app();
     Page::<TestData>::new("bad-stored-data")
         .add_button_row((
-            Button::new(
-                "Open",
-                "open",
-                ButtonStyle::Primary,
-                None,
-                false,
-                |_ctx, _data: TestData| async move { Ok(()) },
-            ),
+            Button::new("open")
+                .set_label("Open")
+                .set_style(ButtonStyle::Primary)
+                .set_emoji(None)
+                .set_disabled(false)
+                .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
             None,
             None,
             None,
@@ -67,12 +65,7 @@ async fn component_interaction_cannot_dispatch_a_modal_definition() {
         .unwrap();
 
     let serialized = serde_json::to_vec(&TestData::default()).unwrap();
-    let custom_id = derive_custom_id(
-        "modal-only-definition",
-        "submit",
-        &serialized,
-    )
-    .unwrap();
+    let custom_id = derive_custom_id("modal-only-definition", "submit", &serialized).unwrap();
 
     app.store()
         .insert(RoutingRecord {

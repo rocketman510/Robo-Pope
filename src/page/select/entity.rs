@@ -53,10 +53,16 @@ impl<T, S, D> EntitySelect<T, S, D> {
     }
 
     /// Sets the minimum number of entities a user must select.
-    pub fn set_min_values(mut self, value: u8) -> Self { self.min_values = Some(value); self }
+    pub fn set_min_values(mut self, value: u8) -> Self {
+        self.min_values = Some(value);
+        self
+    }
 
     /// Sets the maximum number of entities a user may select.
-    pub fn set_max_values(mut self, value: u8) -> Self { self.max_values = Some(value); self }
+    pub fn set_max_values(mut self, value: u8) -> Self {
+        self.max_values = Some(value);
+        self
+    }
 
     /// Sets a static or dynamic disabled state.
     pub fn set_disabled<V: IntoValue<bool, T, D>>(mut self, value: V) -> Self {
@@ -65,7 +71,10 @@ impl<T, S, D> EntitySelect<T, S, D> {
     }
 
     /// Restricts Channel Select results to the supplied Discord channel types.
-    pub fn set_channel_types(mut self, value: impl IntoIterator<Item = serenity::all::ChannelType>) -> Self {
+    pub fn set_channel_types(
+        mut self,
+        value: impl IntoIterator<Item = serenity::all::ChannelType>,
+    ) -> Self {
         self.channel_types = value.into_iter().collect();
         self
     }
@@ -84,21 +93,31 @@ use super::SelectMenu;
 use super::string::StringSelect;
 
 impl<T, D> From<StringSelect<T, D>> for SelectMenu<T, D> {
-    fn from(value: StringSelect<T, D>) -> Self { Self::String(value) }
+    fn from(value: StringSelect<T, D>) -> Self {
+        Self::String(value)
+    }
 }
 
 impl<T, D> From<UserSelect<T, D>> for SelectMenu<T, D> {
-    fn from(value: UserSelect<T, D>) -> Self { Self::User(value) }
+    fn from(value: UserSelect<T, D>) -> Self {
+        Self::User(value)
+    }
 }
 
 impl<T, D> From<RoleSelect<T, D>> for SelectMenu<T, D> {
-    fn from(value: RoleSelect<T, D>) -> Self { Self::Role(value) }
+    fn from(value: RoleSelect<T, D>) -> Self {
+        Self::Role(value)
+    }
 }
 
 impl<T, D> From<MentionableSelect<T, D>> for SelectMenu<T, D> {
-    fn from(value: MentionableSelect<T, D>) -> Self { Self::Mentionable(value) }
+    fn from(value: MentionableSelect<T, D>) -> Self {
+        Self::Mentionable(value)
+    }
 }
 
 impl<T, D> From<ChannelSelect<T, D>> for SelectMenu<T, D> {
-    fn from(value: ChannelSelect<T, D>) -> Self { Self::Channel(value) }
+    fn from(value: ChannelSelect<T, D>) -> Self {
+        Self::Channel(value)
+    }
 }

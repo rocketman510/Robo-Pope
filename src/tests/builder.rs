@@ -1,5 +1,5 @@
+use super::support::{TestData, app};
 use crate::page::{Component, Page, PageItem, Separator};
-use super::support::{app, TestData};
 
 #[test]
 fn page_builder_preserves_top_level_component_order() {
@@ -12,9 +12,18 @@ fn page_builder_preserves_top_level_component_order() {
 
     assert_eq!(page.id(), "ordered-page");
     assert_eq!(page.items.len(), 3);
-    assert!(matches!(&page.items[0], PageItem::Component(Component::Text(_))));
-    assert!(matches!(&page.items[1], PageItem::Component(Component::Separator(_))));
-    assert!(matches!(&page.items[2], PageItem::Component(Component::Text(_))));
+    assert!(matches!(
+        &page.items[0],
+        PageItem::Component(Component::Text(_))
+    ));
+    assert!(matches!(
+        &page.items[1],
+        PageItem::Component(Component::Separator(_))
+    ));
+    assert!(matches!(
+        &page.items[2],
+        PageItem::Component(Component::Text(_))
+    ));
 }
 
 #[test]
@@ -28,8 +37,10 @@ fn page_data_type_is_shared_by_static_and_dynamic_components() {
             Ok(format!("{} {}", data.label, data.count))
         });
     assert_eq!(page.items.len(), 2);
-    assert!(matches!(&page.items[1], PageItem::Component(Component::Text(text))
-        if matches!(text.content, crate::page::Value::Dynamic(_))));
+    assert!(
+        matches!(&page.items[1], PageItem::Component(Component::Text(text))
+        if matches!(text.content, crate::page::Value::Dynamic(_)))
+    );
 }
 
 #[test]

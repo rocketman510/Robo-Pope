@@ -2,15 +2,16 @@
 pub mod element;
 pub use element::Element;
 
+use crate::app::{BoxFuture, RenderCtx};
 use std::future::Future;
 use std::sync::Arc;
-use crate::app::{BoxFuture, RenderCtx};
 
 /// Dynamic region that returns heterogeneous elements at its declared Page position.
 pub struct Frame<T, D = Arc<()>> {
     pub(crate) resolver: Arc<
         dyn Fn(RenderCtx<D>, Arc<T>) -> BoxFuture<'static, anyhow::Result<Vec<Element<T, D>>>>
-            + Send + Sync,
+            + Send
+            + Sync,
     >,
 }
 
@@ -25,6 +26,8 @@ where
         F: Fn(RenderCtx<D>, Arc<T>) -> Fut + Send + Sync + 'static,
         Fut: Future<Output = anyhow::Result<Vec<Element<T, D>>>> + Send + 'static,
     {
-        Self { resolver: Arc::new(move |ctx, data| Box::pin(resolver(ctx, data))) }
+        Self {
+            resolver: Arc::new(move |ctx, data| Box::pin(resolver(ctx, data))),
+        }
     }
 }

@@ -1,8 +1,8 @@
 //! Interactive Button with display properties and an explicit execution.
-use std::future::Future;
 use crate::app::{Ctx, Result};
 use crate::page::execution::Execution;
 use crate::page::value::{IntoValue, Value};
+use std::future::Future;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 /// Discord Button style. Link buttons use their own type and do not have executions.
@@ -14,11 +14,13 @@ pub enum ButtonStyle {
 }
 
 impl<T, D> IntoValue<ButtonStyle, T, D> for ButtonStyle {
-    fn into_value(self) -> Value<ButtonStyle, T, D> { Value::Static(self) }
+    fn into_value(self) -> Value<ButtonStyle, T, D> {
+        Value::Static(self)
+    }
 }
 
 /// Interactive Button. Its display properties may be static or dynamic, while
-/// its callback is an explicit execution tied to the containing Page's data.
+/// its execution is tied to the containing Page's data.
 pub struct Button<T, D = std::sync::Arc<()>> {
     /// Stable developer-defined execution ID within the containing Page.
     pub id: String,
@@ -34,34 +36,40 @@ pub struct Button<T, D = std::sync::Arc<()>> {
 }
 
 impl<T, D> Button<T, D> {
-    /// Creates a Button with its display properties and execution callback.
-    pub fn new<L, S, E, B, F, Fut>(
-        label: L,
-        id: impl Into<String>,
-        style: S,
-        emoji: E,
-        disabled: B,
-        callback: F,
-    ) -> Self
+    /// Creates a Button using its stable developer-defined execution ID.
+    ///
+    /// The Button starts with a usable presentation and a placeholder execution.
+    /// Replace the placeholder with set_execution when the behavior is implemented.
+    pub fn new(id: impl Into<String>) -> Self
     where
-        L: IntoValue<String, T, D>,
-        S: IntoValue<ButtonStyle, T, D>,
-        E: IntoValue<Option<String>, T, D>,
-        B: IntoValue<bool, T, D>,
-        F: Fn(Ctx<D>, T) -> Fut + Send + Sync + 'static,
-        Fut: Future<Output = Result<()>> + Send + 'static,
         T: Send + 'static,
-        D: Send + Sync + 'static,
     {
         let id = id.into();
+        let placeholder_id = id.clone();
+
         Self {
             id: id.clone(),
-            label: label.into_value(),
-            style: style.into_value(),
-            emoji: emoji.into_value(),
-            disabled: disabled.into_value(),
-            execution: Execution::new(id, callback),
+            label: Value::Static("Unimplemented".to_owned()),
+            style: Value::Static(ButtonStyle::Secondary),
+            emoji: Value::Static(None),
+            disabled: Value::Static(false),
+            execution: Execution::new(id, move |_ctx, _data| {
+                let id = placeholder_id.clone();
+                async move { anyhow::bail!("Button '{id}' has no execution configured") }
+            }),
         }
+    }
+
+    /// Sets a static or dynamic Button label.
+    pub fn set_label<V: IntoValue<String, T, D>>(mut self, label: V) -> Self {
+        self.label = label.into_value();
+        self
+    }
+
+    /// Sets a static or dynamic Button style.
+    pub fn set_style<V: IntoValue<ButtonStyle, T, D>>(mut self, style: V) -> Self {
+        self.style = style.into_value();
+        self
     }
 
     /// Sets a static or dynamic optional emoji.
@@ -73,6 +81,19 @@ impl<T, D> Button<T, D> {
     /// Sets a static or dynamic disabled state.
     pub fn set_disabled<V: IntoValue<bool, T, D>>(mut self, disabled: V) -> Self {
         self.disabled = disabled.into_value();
+        self
+    }
+
+    /// Replaces the placeholder or previously configured execution callback.
+    ///
+    /// The execution ID always remains the Button's developer-supplied ID.
+    pub fn set_execution<F, Fut>(mut self, callback: F) -> Self
+    where
+        F: Fn(Ctx<D>, T) -> Fut + Send + Sync + 'static,
+        Fut: Future<Output = Result<()>> + Send + 'static,
+        T: Send + 'static,
+    {
+        self.execution = Execution::new(self.id.clone(), callback);
         self
     }
 }

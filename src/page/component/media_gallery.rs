@@ -14,7 +14,11 @@ pub struct MediaItem<T, D = std::sync::Arc<()>> {
 impl<T, D> MediaItem<T, D> {
     /// Creates an item with a URL and default non-spoiler state.
     pub fn new<V: IntoValue<String, T, D>>(url: V) -> Self {
-        Self { url: url.into_value(), description: None, spoiler: Value::Static(false) }
+        Self {
+            url: url.into_value(),
+            description: None,
+            spoiler: Value::Static(false),
+        }
     }
 
     /// Sets an optional static or dynamic description.
@@ -36,20 +40,30 @@ pub trait IntoMediaItem<T, D = std::sync::Arc<()>> {
 }
 
 impl<T, D> IntoMediaItem<T, D> for MediaItem<T, D> {
-    fn into_media_item(self) -> MediaItem<T, D> { self }
+    fn into_media_item(self) -> MediaItem<T, D> {
+        self
+    }
 }
 
 impl<T, D> IntoMediaItem<T, D> for String {
-    fn into_media_item(self) -> MediaItem<T, D> { MediaItem::new(self) }
+    fn into_media_item(self) -> MediaItem<T, D> {
+        MediaItem::new(self)
+    }
 }
 
 impl<'a, T, D> IntoMediaItem<T, D> for &'a str {
-    fn into_media_item(self) -> MediaItem<T, D> { MediaItem::new(self) }
+    fn into_media_item(self) -> MediaItem<T, D> {
+        MediaItem::new(self)
+    }
 }
 
 impl<T, D> IntoMediaItem<T, D> for Value<String, T, D> {
     fn into_media_item(self) -> MediaItem<T, D> {
-        MediaItem { url: self, description: None, spoiler: Value::Static(false) }
+        MediaItem {
+            url: self,
+            description: None,
+            spoiler: Value::Static(false),
+        }
     }
 }
 
@@ -60,7 +74,9 @@ where
     T: Send + Sync + 'static,
     D: Send + Sync + 'static,
 {
-    fn into_media_item(self) -> MediaItem<T, D> { MediaItem::new(self) }
+    fn into_media_item(self) -> MediaItem<T, D> {
+        MediaItem::new(self)
+    }
 }
 
 /// Ordered collection of up to ten Media Gallery items.
@@ -71,7 +87,9 @@ pub struct MediaGallery<T, D = std::sync::Arc<()>> {
 
 impl<T, D> MediaGallery<T, D> {
     /// Starts an empty Media Gallery.
-    pub fn new() -> Self { Self { items: Vec::new() } }
+    pub fn new() -> Self {
+        Self { items: Vec::new() }
+    }
 
     /// Replaces the gallery's current collection of media items.
     pub fn set_media<I, M>(mut self, items: I) -> Self
@@ -79,7 +97,10 @@ impl<T, D> MediaGallery<T, D> {
         I: IntoIterator<Item = M>,
         M: IntoMediaItem<T, D>,
     {
-        self.items = items.into_iter().map(IntoMediaItem::into_media_item).collect();
+        self.items = items
+            .into_iter()
+            .map(IntoMediaItem::into_media_item)
+            .collect();
         self
     }
 

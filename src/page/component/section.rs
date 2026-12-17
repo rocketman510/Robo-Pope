@@ -1,7 +1,7 @@
 //! Section: one to three independent Text Display slots plus one accessory.
-use crate::page::value::{IntoSlot, Slot};
 use super::button::Button;
 use super::thumbnail::Thumbnail;
+use crate::page::value::{IntoSlot, Slot};
 
 /// The single accessory allowed beside a Section's Text Display slots.
 pub enum SectionAccessory<T, D = std::sync::Arc<()>> {
@@ -21,7 +21,10 @@ pub struct Section<T, D = std::sync::Arc<()>> {
 impl<T, D> Section<T, D> {
     /// Starts a Section with all text slots empty and no accessory.
     pub fn new() -> Self {
-        Self { text: (Slot::Empty, Slot::Empty, Slot::Empty), accessory: None }
+        Self {
+            text: (Slot::Empty, Slot::Empty, Slot::Empty),
+            accessory: None,
+        }
     }
 
     /// Replaces all three text slots. Each slot accepts a static value, a dynamic
@@ -44,9 +47,13 @@ impl<T, D> Section<T, D> {
 }
 
 impl<T, D> From<Thumbnail<T, D>> for SectionAccessory<T, D> {
-    fn from(value: Thumbnail<T, D>) -> Self { Self::Thumbnail(value) }
+    fn from(value: Thumbnail<T, D>) -> Self {
+        Self::Thumbnail(value)
+    }
 }
 
 impl<T, D> From<Button<T, D>> for SectionAccessory<T, D> {
-    fn from(value: Button<T, D>) -> Self { Self::Button(value) }
+    fn from(value: Button<T, D>) -> Self {
+        Self::Button(value)
+    }
 }

@@ -1,8 +1,7 @@
-use crate::page::{
-    ChannelSelect, MentionableSelect, RoleSelect, SelectOption, Selection,
-    StringSelect, UserSelect,
-};
 use super::support::TestData;
+use crate::page::{
+    ChannelSelect, MentionableSelect, RoleSelect, SelectOption, Selection, StringSelect, UserSelect,
+};
 
 #[test]
 fn string_select_option_keeps_display_label_separate_from_submitted_value() {
@@ -19,7 +18,10 @@ fn string_select_callback_receives_selected_values_in_a_typed_vector() {
     let menu = StringSelect::<TestData>::new(
         "Choose a role",
         "role-picker",
-        [SelectOption::new("Admin", "admin"), SelectOption::new("Member", "member")],
+        [
+            SelectOption::new("Admin", "admin"),
+            SelectOption::new("Member", "member"),
+        ],
         |_ctx, data, selected: Vec<String>| async move {
             let _page_label = data.label;
             let _submitted_values = selected;
@@ -42,14 +44,18 @@ fn entity_select_callbacks_receive_their_specific_selected_type() {
         let _: Vec<crate::page::SelectedRole> = selected;
         Ok(())
     });
-    let mentions = MentionableSelect::<TestData>::new("selected-mentions", |_ctx, _data, selected| async move {
-        let _: Vec<crate::page::SelectedMentionable> = selected;
-        Ok(())
-    });
-    let channels = ChannelSelect::<TestData>::new("selected-channels", |_ctx, _data, selected| async move {
-        let _: Vec<crate::page::SelectedChannel> = selected;
-        Ok(())
-    });
+    let mentions = MentionableSelect::<TestData>::new(
+        "selected-mentions",
+        |_ctx, _data, selected| async move {
+            let _: Vec<crate::page::SelectedMentionable> = selected;
+            Ok(())
+        },
+    );
+    let channels =
+        ChannelSelect::<TestData>::new("selected-channels", |_ctx, _data, selected| async move {
+            let _: Vec<crate::page::SelectedChannel> = selected;
+            Ok(())
+        });
     assert_eq!(users.id, "selected-users");
     assert_eq!(roles.id, "selected-roles");
     assert_eq!(mentions.id, "selected-mentions");
