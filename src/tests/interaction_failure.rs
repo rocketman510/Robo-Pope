@@ -190,6 +190,41 @@ async fn failing_button_sends_one_diagnostic_and_preserves_the_original_error() 
     assert!(!request.contains("/interactions/9001/"));
 }
 
+
+#[tokio::test]
+async fn successful_button_execution_does_not_send_a_diagnostic() {
+    let (http, server) = mock_discord(false).await;
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::default());
+    let app = app_with_http_and_store(http, store)
+        .with_interaction_error_channel(ChannelId::new(700))
+        .unwrap();
+
+    let data = TestData::default();
+    let custom_id = derive_custom_id(
+        "successful-button-page",
+        "succeed",
+        &serde_json::to_vec(&data).unwrap(),
+    )
+    .unwrap()
+    .0;
+    let page = Page::<TestData>::new("successful-button-page")
+        .add_button(
+            Button::new("succeed")
+                .set_label("Succeed")
+                .set_style(ButtonStyle::Primary)
+                .set_execution(|_ctx, _data: TestData| async move { Ok(()) }),
+        )
+        .register(&app)
+        .unwrap();
+    page.render(&app, data).await.unwrap();
+
+    app.dispatch_interaction(component_interaction(&custom_id))
+        .await
+        .unwrap();
+
+    assert!(server.await.unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn diagnostic_delivery_failure_does_not_replace_the_callback_error() {
     let (http, server) = mock_discord(true).await;
