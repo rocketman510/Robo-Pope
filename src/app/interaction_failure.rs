@@ -140,17 +140,17 @@ impl InteractionFailureContext {
 
         format!(
             concat!(
-                "## Interaction execution failed\n",
-                "**Kind:** {}\n",
-                "**Interaction ID:** {}\n",
-                "**Command:** {}\n",
-                "**User ID:** {}\n",
-                "**Guild ID:** {}\n",
-                "**Channel ID:** {}\n",
-                "**Source message ID:** {}\n",
-                "**Definition ID:** {}\n",
-                "**Execution ID:** {}\n",
-                "**Failed at:** {}\n\n",
+                "# Interaction execution failed\n",
+                "**Kind:** `{}`\n",
+                "**Interaction ID:** `{}`\n",
+                "**Command:** `{}`\n",
+                "**User ID:** `{}`\n",
+                "**Guild ID:** `{}`\n",
+                "**Channel ID:** `{}`\n",
+                "**Source message ID:** `{}`\n",
+                "**Definition ID:** `{}`\n",
+                "**Execution ID:** `{}`\n",
+                "**Failed at:** `{}`\n\n",
                 "**Error chain preview:**\n",
                 "{}\n\n",
                 "{}"
