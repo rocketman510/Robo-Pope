@@ -260,7 +260,7 @@ where
             context.error_chain.into_bytes(),
         );
         let (components, attachments) = rendered.into_parts();
-        let files = attachments
+        let files: Vec<CreateAttachment<'static>> = attachments
             .into_iter()
             .map(|attachment| {
                 CreateAttachment::bytes((*attachment.bytes).clone(), attachment.filename)
