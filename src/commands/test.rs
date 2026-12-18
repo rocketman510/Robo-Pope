@@ -111,8 +111,7 @@ pub(crate) fn register_demo_page(app: &App<DemoDatabase>) -> anyhow::Result<()> 
                 .set_execution(|_ctx: Ctx<DemoDatabase>, _data: DemoData| async move {
                     Err(anyhow::anyhow!("Intentional demo callback failure"))
                 }),
-            Button::new("demo-default-success")
-                .set_style(ButtonStyle::Success),
+            Button::new("demo-default-success"),
             None,
         ))
         .add_link_button(LinkButton::new(
