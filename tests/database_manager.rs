@@ -365,7 +365,6 @@ async fn failed_default_persistence_never_returns_an_unpersisted_value() {
     clean(&path);
 }
 
-
 #[tokio::test]
 async fn concurrent_saves_from_separate_manager_instances_allocate_unique_revisions() {
     let path = path();
@@ -409,7 +408,11 @@ async fn concurrent_saves_from_separate_manager_instances_allocate_unique_revisi
             .collect::<Vec<_>>(),
         (1..=16).collect::<Vec<_>>()
     );
-    assert!(history.iter().all(|revision| revision.version == V3::VERSION));
+    assert!(
+        history
+            .iter()
+            .all(|revision| revision.version == V3::VERSION)
+    );
 
     clean(&path);
 }
