@@ -1,4 +1,5 @@
 name: Rust tests
+# Includes the versioned Database Manager feature branch.
 
 on:
   push:
