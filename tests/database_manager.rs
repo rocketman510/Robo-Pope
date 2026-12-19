@@ -56,6 +56,22 @@ impl MigrateFrom<V2> for V3 {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct V3MigrationFailure {
+    label: String,
+    enabled: bool,
+    count: u64,
+}
+impl SchemaVersion for V3MigrationFailure {
+    const VERSION: u32 = 3;
+    type Previous = Previous<V2>;
+}
+impl MigrateFrom<V2> for V3MigrationFailure {
+    fn migrate(_: V2) -> anyhow::Result<Self> {
+        anyhow::bail!("intentional V2 to V3 migration failure")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct V3Gap {
     label: String,
     count: u64,
@@ -284,6 +300,43 @@ async fn missing_intermediate_schema_version_is_rejected_without_mutating_histor
     let history = manager.history("guild-1").await.unwrap();
     assert_eq!(history.len(), 1);
     assert_eq!(history[0].version, V1::VERSION);
+
+    clean(&path);
+}
+
+#[tokio::test]
+async fn migration_function_failure_does_not_trigger_recovery() {
+    let path = path();
+    let recovery_called = Arc::new(AtomicBool::new(false));
+    let recovery_flag = recovery_called.clone();
+    let manager = DatabaseManager::<V3MigrationFailure>::open(&path, "guild_settings")
+        .await
+        .unwrap()
+        .with_recovery(move |_, _, _, _| {
+            recovery_flag.store(true, Ordering::SeqCst);
+            Ok(V3MigrationFailure {
+                label: "fallback".into(),
+                enabled: false,
+                count: 0,
+            })
+        });
+    seed(
+        &path,
+        "guild-1",
+        V2::VERSION,
+        &serde_json::to_vec(&V2 {
+            label: "valid-v2".into(),
+            enabled: true,
+        })
+        .unwrap(),
+    );
+
+    let error = manager.get("guild-1").await.unwrap_err();
+    assert!(format!("{error:#}").contains("intentional V2 to V3 migration failure"));
+    assert!(!recovery_called.load(Ordering::SeqCst));
+    let history = manager.history("guild-1").await.unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].version, V2::VERSION);
 
     clean(&path);
 }
