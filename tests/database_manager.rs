@@ -1,4 +1,5 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use robo_pope::database_manager::{
@@ -49,6 +50,24 @@ impl MigrateFrom<V2> for V3 {
         Ok(Self {
             label: previous.label,
             enabled: previous.enabled,
+            count: 1,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct V3Gap {
+    label: String,
+    count: u64,
+}
+impl SchemaVersion for V3Gap {
+    const VERSION: u32 = 3;
+    type Previous = Previous<V1>;
+}
+impl MigrateFrom<V1> for V3Gap {
+    fn migrate(previous: V1) -> anyhow::Result<Self> {
+        Ok(Self {
+            label: previous.label,
             count: 1,
         })
     }
@@ -208,6 +227,141 @@ async fn future_schema_versions_are_not_downgraded_or_replaced_by_defaults() {
     let history = manager.history("guild-1").await.unwrap();
     assert_eq!(history.len(), 1);
     assert_eq!(history[0].version, 99);
+
+    clean(&path);
+}
+
+
+#[tokio::test]
+async fn older_schema_writer_cannot_append_over_a_future_schema_revision() {
+    let path = path();
+    let manager = DatabaseManager::<V3>::open(&path, "guild_settings")
+        .await
+        .unwrap();
+    seed(
+        &path,
+        "guild-1",
+        V3::VERSION + 1,
+        br#"{"label":"future","enabled":true,"count":10}"#,
+    );
+
+    let error = manager
+        .save(
+            "guild-1",
+            V3 {
+                label: "stale write".into(),
+                enabled: false,
+                count: 0,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(format!("{error:#}").contains("future"));
+
+    let history = manager.history("guild-1").await.unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].revision, 1);
+    assert_eq!(history[0].version, V3::VERSION + 1);
+
+    clean(&path);
+}
+
+#[tokio::test]
+async fn missing_intermediate_schema_version_is_rejected_without_mutating_history() {
+    let path = path();
+    let manager = DatabaseManager::<V3Gap>::open(&path, "guild_settings")
+        .await
+        .unwrap();
+    seed(
+        &path,
+        "guild-1",
+        V1::VERSION,
+        &serde_json::to_vec(&V1 {
+            label: "legacy".into(),
+        })
+        .unwrap(),
+    );
+
+    let error = manager.get("guild-1").await.unwrap_err();
+    assert!(format!("{error:#}").contains("migration chain"));
+    let history = manager.history("guild-1").await.unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].version, V1::VERSION);
+
+    clean(&path);
+}
+
+#[tokio::test]
+async fn migration_write_failure_is_not_misclassified_as_recoverable_data() {
+    let path = path();
+    let recovery_called = Arc::new(AtomicBool::new(false));
+    let recovery_flag = recovery_called.clone();
+    let manager = DatabaseManager::<V3>::open(&path, "guild_settings")
+        .await
+        .unwrap()
+        .with_recovery(move |identity, _, _, _| {
+            recovery_flag.store(true, Ordering::SeqCst);
+            Ok(V3 {
+                label: format!("recovered-{identity}"),
+                enabled: false,
+                count: 0,
+            })
+        });
+    seed(
+        &path,
+        "guild-1",
+        V1::VERSION,
+        &serde_json::to_vec(&V1 {
+            label: "legacy".into(),
+        })
+        .unwrap(),
+    );
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER reject_v2_snapshot
+             BEFORE INSERT ON guild_settings
+             WHEN NEW.identity = 'guild-1' AND NEW.version = 2
+             BEGIN
+                 SELECT RAISE(ABORT, 'controlled migration write failure');
+             END;",
+        )
+        .unwrap();
+
+    assert!(manager.get("guild-1").await.is_err());
+    assert!(!recovery_called.load(Ordering::SeqCst));
+    let history = manager.history("guild-1").await.unwrap();
+    assert_eq!(history.len(), 1);
+    assert_eq!(history[0].version, V1::VERSION);
+
+    clean(&path);
+}
+
+#[tokio::test]
+async fn failed_default_persistence_never_returns_an_unpersisted_value() {
+    let path = path();
+    let manager = DatabaseManager::<V3>::open(&path, "guild_settings")
+        .await
+        .unwrap()
+        .with_default_factory(|identity| V3 {
+            label: format!("default-{identity}"),
+            enabled: false,
+            count: 0,
+        });
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            "CREATE TRIGGER reject_default_snapshot
+             BEFORE INSERT ON guild_settings
+             WHEN NEW.identity = 'guild-1'
+             BEGIN
+                 SELECT RAISE(ABORT, 'controlled default write failure');
+             END;",
+        )
+        .unwrap();
+
+    assert!(manager.get("guild-1").await.is_err());
+    assert!(manager.history("guild-1").await.unwrap().is_empty());
 
     clean(&path);
 }
