@@ -1,5 +1,5 @@
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use robo_pope::database_manager::{
@@ -230,7 +230,6 @@ async fn future_schema_versions_are_not_downgraded_or_replaced_by_defaults() {
 
     clean(&path);
 }
-
 
 #[tokio::test]
 async fn older_schema_writer_cannot_append_over_a_future_schema_revision() {
