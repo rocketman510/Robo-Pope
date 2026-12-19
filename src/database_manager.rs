@@ -15,8 +15,7 @@ use serde::de::DeserializeOwned;
 use tokio::sync::Mutex as AsyncMutex;
 
 static NEXT_MEMORY_DATABASE: AtomicU64 = AtomicU64::new(1);
-static IDENTITY_LOCKS: OnceLock<Mutex<HashMap<String, Weak<AsyncMutex<()>>>>> =
-    OnceLock::new();
+static IDENTITY_LOCKS: OnceLock<Mutex<HashMap<String, Weak<AsyncMutex<()>>>>> = OnceLock::new();
 
 /// Marker used by the first concrete schema version.
 #[derive(Debug, Clone, Copy, Default)]
@@ -103,10 +102,16 @@ where
             )
         })?;
         let snapshot = serde_json::to_vec(&current).with_context(|| {
-            format!("Could not serialize migrated schema version {}", Current::VERSION)
+            format!(
+                "Could not serialize migrated schema version {}",
+                Current::VERSION
+            )
         })?;
         persist(Current::VERSION, snapshot).with_context(|| {
-            format!("Could not persist migrated schema version {}", Current::VERSION)
+            format!(
+                "Could not persist migrated schema version {}",
+                Current::VERSION
+            )
         })?;
         Ok(current)
     }
@@ -118,8 +123,9 @@ fn deserialize_version<T: SchemaVersion>(
     persist: &mut dyn FnMut(u32, Vec<u8>) -> Result<()>,
 ) -> Result<T> {
     if stored_version == T::VERSION {
-        return serde_json::from_slice(data)
-            .with_context(|| format!("Could not deserialize stored schema version {}", T::VERSION));
+        return serde_json::from_slice(data).with_context(|| {
+            format!("Could not deserialize stored schema version {}", T::VERSION)
+        });
     }
     anyhow::ensure!(
         stored_version < T::VERSION,
