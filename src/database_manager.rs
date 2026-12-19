@@ -155,8 +155,7 @@ struct DatabaseManagerInner {
 }
 
 type DefaultFactory<T> = Arc<dyn Fn(&str) -> T + Send + Sync>;
-type RecoveryFactory<T> =
-    Arc<dyn Fn(&str, u64, i64, &anyhow::Error) -> Result<T> + Send + Sync>;
+type RecoveryFactory<T> = Arc<dyn Fn(&str, u64, i64, &anyhow::Error) -> Result<T> + Send + Sync>;
 
 /// Append-only, version-aware storage for one concrete current model type.
 ///
@@ -182,10 +181,7 @@ impl<T: SchemaVersion> Clone for DatabaseManager<T> {
 
 impl<T: SchemaVersion> DatabaseManager<T> {
     /// Opens or creates a SQLite database and this manager's dedicated table.
-    pub async fn open(
-        path: impl AsRef<Path>,
-        table_name: impl Into<String>,
-    ) -> Result<Self> {
+    pub async fn open(path: impl AsRef<Path>, table_name: impl Into<String>) -> Result<Self> {
         let path = path.as_ref().to_path_buf();
         let table_name = validate_table_name(table_name.into())?;
         let initialization_table = table_name.clone();
@@ -196,11 +192,13 @@ impl<T: SchemaVersion> DatabaseManager<T> {
                     .parent()
                     .filter(|parent| !parent.as_os_str().is_empty())
                 {
-                    std::fs::create_dir_all(parent)
-                        .with_context(|| format!("Could not create database directory {}", parent.display()))?;
+                    std::fs::create_dir_all(parent).with_context(|| {
+                        format!("Could not create database directory {}", parent.display())
+                    })?;
                 }
-                let connection = rusqlite::Connection::open(&path)
-                    .with_context(|| format!("Could not open SQLite database {}", path.display()))?;
+                let connection = rusqlite::Connection::open(&path).with_context(|| {
+                    format!("Could not open SQLite database {}", path.display())
+                })?;
                 connection
                     .busy_timeout(Duration::from_secs(5))
                     .context("Could not configure SQLite busy timeout")?;
@@ -244,7 +242,11 @@ impl<T: SchemaVersion> DatabaseManager<T> {
         .context("In-memory SQLite initialization task failed")??;
 
         let id = NEXT_MEMORY_DATABASE.fetch_add(1, Ordering::Relaxed);
-        Ok(Self::from_parts(connection, format!("memory:{id}"), table_name))
+        Ok(Self::from_parts(
+            connection,
+            format!("memory:{id}"),
+            table_name,
+        ))
     }
 
     fn from_parts(
@@ -327,11 +329,7 @@ impl<T: SchemaVersion> DatabaseManager<T> {
     }
 
     /// Appends a complete current-version snapshot and returns its metadata.
-    pub async fn save(
-        &self,
-        identity: impl Into<String>,
-        value: T,
-    ) -> Result<RevisionMetadata> {
+    pub async fn save(&self, identity: impl Into<String>, value: T) -> Result<RevisionMetadata> {
         let identity = validate_identity(identity.into())?;
         let lock = self.identity_lock(&identity)?;
         let _identity_guard = lock.lock().await;
@@ -453,10 +451,12 @@ fn get_sync<T: SchemaVersion>(
             );
         };
         let value = default_factory(&identity);
-        let snapshot = serde_json::to_vec(&value)
-            .with_context(|| format!("Could not serialize default value for identity '{identity}'"))?;
-        append_snapshot(&inner, &identity, T::VERSION, &snapshot)
-            .with_context(|| format!("Could not persist default value for identity '{identity}'"))?;
+        let snapshot = serde_json::to_vec(&value).with_context(|| {
+            format!("Could not serialize default value for identity '{identity}'")
+        })?;
+        append_snapshot(&inner, &identity, T::VERSION, &snapshot).with_context(|| {
+            format!("Could not persist default value for identity '{identity}'")
+        })?;
         return Ok(value);
     };
 
@@ -518,15 +518,15 @@ fn get_sync<T: SchemaVersion>(
                         )
                     },
                 )?;
-            let snapshot = serde_json::to_vec(&fallback)
-                .with_context(|| format!("Could not serialize recovery value for identity '{identity}'"))?;
-            append_snapshot(&inner, &identity, T::VERSION, &snapshot)
-                .with_context(|| {
-                    format!(
-                        "Could not persist recovery value for identity '{}' after revision {}",
-                        identity, stored.revision
-                    )
-                })?;
+            let snapshot = serde_json::to_vec(&fallback).with_context(|| {
+                format!("Could not serialize recovery value for identity '{identity}'")
+            })?;
+            append_snapshot(&inner, &identity, T::VERSION, &snapshot).with_context(|| {
+                format!(
+                    "Could not persist recovery value for identity '{}' after revision {}",
+                    identity, stored.revision
+                )
+            })?;
             Ok(fallback)
         }
     }
@@ -581,10 +581,7 @@ fn timestamp_now() -> String {
     format!("{}.{:09}", elapsed.as_secs(), elapsed.subsec_nanos())
 }
 
-fn latest_revision(
-    inner: &DatabaseManagerInner,
-    identity: &str,
-) -> Result<Option<StoredRevision>> {
+fn latest_revision(inner: &DatabaseManagerInner, identity: &str) -> Result<Option<StoredRevision>> {
     let connection = inner
         .connection
         .lock()
@@ -606,8 +603,8 @@ fn latest_revision(
         .with_context(|| format!("Could not retrieve latest revision for identity '{identity}'"))?;
 
     raw.map(|(revision, version, data)| {
-        let revision = u64::try_from(revision)
-            .context("Stored revision number is not a positive integer")?;
+        let revision =
+            u64::try_from(revision).context("Stored revision number is not a positive integer")?;
         anyhow::ensure!(revision > 0, "Stored revision number must be positive");
         Ok(StoredRevision {
             revision,
@@ -659,9 +656,9 @@ fn append_snapshot(
                 "Could not append revision {revision} (schema version {version}) for identity '{identity}'"
             )
         })?;
-    transaction
-        .commit()
-        .with_context(|| format!("Could not commit revision {revision} for identity '{identity}'"))?;
+    transaction.commit().with_context(|| {
+        format!("Could not commit revision {revision} for identity '{identity}'")
+    })?;
 
     Ok(RevisionMetadata {
         identity: identity.to_owned(),
@@ -671,10 +668,7 @@ fn append_snapshot(
     })
 }
 
-fn history_sync(
-    inner: &DatabaseManagerInner,
-    identity: &str,
-) -> Result<Vec<RevisionMetadata>> {
+fn history_sync(inner: &DatabaseManagerInner, identity: &str) -> Result<Vec<RevisionMetadata>> {
     let connection = inner
         .connection
         .lock()
@@ -696,14 +690,18 @@ fn history_sync(
         let revision: i64 = row.get(0).context("Could not read revision number")?;
         let version: i64 = row.get(1).context("Could not read schema version")?;
         let created_at: String = row.get(2).context("Could not read revision timestamp")?;
-        let revision_number = u64::try_from(revision)
-            .context("Stored revision number is not a positive integer")?;
-        anyhow::ensure!(revision_number > 0, "Stored revision number must be positive");
+        let revision_number =
+            u64::try_from(revision).context("Stored revision number is not a positive integer")?;
+        anyhow::ensure!(
+            revision_number > 0,
+            "Stored revision number must be positive"
+        );
         history.push(RevisionMetadata {
             identity: identity.to_owned(),
             revision: revision_number,
-            version: u32::try_from(version)
-                .with_context(|| format!("Invalid schema version {version} in revision {revision}"))?,
+            version: u32::try_from(version).with_context(|| {
+                format!("Invalid schema version {version} in revision {revision}")
+            })?,
             created_at,
         });
     }

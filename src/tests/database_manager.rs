@@ -4,9 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
 
-use crate::database_manager::{
-    DatabaseManager, MigrateFrom, Previous, RootVersion, SchemaVersion,
-};
+use crate::database_manager::{DatabaseManager, MigrateFrom, Previous, RootVersion, SchemaVersion};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct V1 {
@@ -153,7 +151,13 @@ async fn saves_append_complete_snapshots_and_history_uses_revision_order() {
         vec![1, 2]
     );
     assert!(history.iter().all(|item| item.version == V3::VERSION));
-    assert!(manager.timestamp_for_revision("guild-1", 1).await.unwrap().is_some());
+    assert!(
+        manager
+            .timestamp_for_revision("guild-1", 1)
+            .await
+            .unwrap()
+            .is_some()
+    );
     assert_eq!(manager.timestamps("guild-1").await.unwrap().len(), 2);
     assert_eq!(manager.get("guild-1").await.unwrap().name, "second");
     assert_eq!(manager.history("guild-1").await.unwrap().len(), 2);
@@ -242,7 +246,13 @@ async fn future_schema_versions_are_rejected_without_mutating_history() {
     let manager = DatabaseManager::<V3>::open(&path, "guild_settings")
         .await
         .unwrap();
-    seed(&path, "guild_settings", "guild-1", 99, br#"{"future":true}"#);
+    seed(
+        &path,
+        "guild_settings",
+        "guild-1",
+        99,
+        br#"{"future":true}"#,
+    );
 
     let error = manager.get("guild-1").await.unwrap_err();
     assert!(format!("{error:#}").contains("future"));

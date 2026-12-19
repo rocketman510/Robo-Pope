@@ -122,7 +122,11 @@ async fn public_api_reopens_persisted_snapshots_and_exposes_ordered_metadata() {
     assert_eq!(history.len(), 2);
     assert_eq!(history[0].revision, 1);
     assert_eq!(history[1].revision, 2);
-    assert!(history.iter().all(|revision| !revision.created_at.is_empty()));
+    assert!(
+        history
+            .iter()
+            .all(|revision| !revision.created_at.is_empty())
+    );
 
     clean(&path);
 }
@@ -180,8 +184,7 @@ async fn public_api_serializes_same_identity_migrations_across_manager_instances
         .unwrap(),
     );
 
-    let (first_result, second_result) =
-        tokio::join!(first.get("guild-1"), second.get("guild-1"));
+    let (first_result, second_result) = tokio::join!(first.get("guild-1"), second.get("guild-1"));
     assert_eq!(first_result.unwrap(), second_result.unwrap());
     assert_eq!(first.history("guild-1").await.unwrap().len(), 3);
 
