@@ -158,7 +158,12 @@ async fn public_api_reopens_persisted_snapshots_and_exposes_ordered_metadata() {
     assert_eq!(history[0].revision, 1);
     assert_eq!(history[1].revision, 2);
     assert!(history.iter().all(|revision| {
-        revision.created_at.contains('T') && revision.created_at.ends_with('Z')
+        let Some((seconds, nanoseconds)) = revision.created_at.split_once('.') else {
+            return false;
+        };
+        seconds.parse::<u64>().is_ok()
+            && nanoseconds.len() == 9
+            && nanoseconds.parse::<u32>().is_ok()
     }));
 
     clean(&path);
