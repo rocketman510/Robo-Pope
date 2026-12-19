@@ -44,15 +44,50 @@ impl SchemaVersion for V3 {
     type Previous = Previous<V2>;
 }
 static FAIL_V3_ONCE: AtomicBool = AtomicBool::new(false);
+static FAIL_V3_WITH_RECOVERY_ONCE: AtomicBool = AtomicBool::new(false);
 impl MigrateFrom<V2> for V3 {
     fn migrate(previous: V2) -> anyhow::Result<Self> {
         if previous.name == "fail-once" && FAIL_V3_ONCE.swap(false, Ordering::SeqCst) {
             anyhow::bail!("controlled V2 to V3 migration failure");
         }
+        if previous.name == "fail-with-recovery"
+            && FAIL_V3_WITH_RECOVERY_ONCE.swap(false, Ordering::SeqCst)
+        {
+            anyhow::bail!("controlled V2 to V3 migration failure with recovery configured");
+        }
         Ok(Self {
             name: previous.name,
             count: previous.count,
             enabled: true,
+        })
+    }
+}
+
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct LossyV2 {
+    name: String,
+}
+impl SchemaVersion for LossyV2 {
+    const VERSION: u32 = 2;
+    type Previous = RootVersion;
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct LossyV3 {
+    name: String,
+    #[serde(skip)]
+    transient: String,
+}
+impl SchemaVersion for LossyV3 {
+    const VERSION: u32 = 3;
+    type Previous = Previous<LossyV2>;
+}
+impl MigrateFrom<LossyV2> for LossyV3 {
+    fn migrate(previous: LossyV2) -> anyhow::Result<Self> {
+        Ok(Self {
+            name: previous.name,
+            transient: "migration-only".into(),
         })
     }
 }
@@ -356,6 +391,103 @@ async fn separate_manager_instances_do_not_duplicate_a_migration_sequence() {
         history.iter().map(|item| item.version).collect::<Vec<_>>(),
         vec![1, 2, 3]
     );
+
+    remove_database(&path);
+}
+
+
+#[tokio::test]
+async fn recovery_does_not_hide_a_failure_in_a_migration_of_valid_data() {
+    let path = database_path();
+    let recovery_called = std::sync::Arc::new(AtomicBool::new(false));
+    let recovery_flag = recovery_called.clone();
+    let manager = DatabaseManager::<V3>::open(&path, "guild_settings")
+        .await
+        .unwrap()
+        .with_recovery(move |identity, _, _, _| {
+            recovery_flag.store(true, Ordering::SeqCst);
+            Ok(V3 {
+                name: format!("recovered-{identity}"),
+                count: 0,
+                enabled: false,
+            })
+        });
+    seed(
+        &path,
+        "guild_settings",
+        "guild-1",
+        V1::VERSION,
+        &serde_json::to_vec(&V1 {
+            name: "fail-with-recovery".into(),
+        })
+        .unwrap(),
+    );
+    FAIL_V3_WITH_RECOVERY_ONCE.store(true, Ordering::SeqCst);
+
+    let error = manager.get("guild-1").await.unwrap_err();
+    assert!(format!("{error:#}").contains("controlled V2 to V3 migration failure"));
+    assert!(!recovery_called.load(Ordering::SeqCst));
+    assert_eq!(
+        manager
+            .history("guild-1")
+            .await
+            .unwrap()
+            .iter()
+            .map(|revision| revision.version)
+            .collect::<Vec<_>>(),
+        vec![1, 2]
+    );
+
+    let resumed = manager.get("guild-1").await.unwrap();
+    assert_eq!(resumed.name, "fail-with-recovery");
+    assert!(!recovery_called.load(Ordering::SeqCst));
+    remove_database(&path);
+}
+
+#[tokio::test]
+async fn defaults_migrations_and_recovery_return_the_serialized_round_trip_value() {
+    let path = database_path();
+    let manager = DatabaseManager::<LossyV3>::open(&path, "lossy_settings")
+        .await
+        .unwrap()
+        .with_default_factory(|identity| LossyV3 {
+            name: identity.to_owned(),
+            transient: "default-only".into(),
+        })
+        .with_recovery(|identity, _, _, _| {
+            Ok(LossyV3 {
+                name: identity.to_owned(),
+                transient: "recovery-only".into(),
+            })
+        });
+    seed(
+        &path,
+        "lossy_settings",
+        "legacy",
+        LossyV2::VERSION,
+        &serde_json::to_vec(&LossyV2 {
+            name: "legacy".into(),
+        })
+        .unwrap(),
+    );
+    seed(
+        &path,
+        "lossy_settings",
+        "corrupt",
+        LossyV3::VERSION,
+        b"not-json",
+    );
+
+    let defaulted = manager.get("defaulted").await.unwrap();
+    let migrated = manager.get("legacy").await.unwrap();
+    let recovered = manager.get("corrupt").await.unwrap();
+
+    assert_eq!(defaulted.transient, "");
+    assert_eq!(migrated.transient, "");
+    assert_eq!(recovered.transient, "");
+    assert_eq!(manager.get("defaulted").await.unwrap(), defaulted);
+    assert_eq!(manager.get("legacy").await.unwrap(), migrated);
+    assert_eq!(manager.get("corrupt").await.unwrap(), recovered);
 
     remove_database(&path);
 }
