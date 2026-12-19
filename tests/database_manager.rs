@@ -502,7 +502,7 @@ async fn migration_retries_from_a_newer_revision_written_after_its_initial_read(
                        NEW.identity,
                        NEW.revision + 1,
                        3,
-                       '{"label":"peer-won","enabled":true,"count":99}',
+                       CAST('{"label":"peer-won","enabled":true,"count":99}' AS BLOB),
                        'peer'
                    );
                END;"#,
