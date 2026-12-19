@@ -5,6 +5,8 @@ mod command_api;
 mod components;
 mod ctx_http;
 mod database_contract;
+mod database_manager;
+mod demo_command;
 mod execution;
 mod execution_wiring;
 mod frame;
