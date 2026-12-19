@@ -1,4 +1,47 @@
 //! Strongly typed, append-only SQLite snapshots with sequential schema migration.
+//!
+//! The predecessor adapter is intentionally sealed. A non-root schema must
+//! use `Previous<ConcreteVersion>` and implement the matching
+//! `MigrateFrom<ConcreteVersion>` migration.
+//!
+//! A downstream crate cannot substitute an arbitrary predecessor adapter:
+//!
+//! ```compile_fail
+//! use robo_pope::database_manager::PreviousVersion;
+//!
+//! struct CustomPrevious;
+//!
+//! impl PreviousVersion<()> for CustomPrevious {
+//!     fn migrate_from_version(
+//!         _: u32,
+//!         _: &[u8],
+//!         _: &mut dyn FnMut(u32, Vec<u8>) -> anyhow::Result<()>,
+//!     ) -> anyhow::Result<()> {
+//!         Ok(())
+//!     }
+//! }
+//! ```
+//!
+//! A declared concrete predecessor also requires its corresponding migration:
+//!
+//! ```compile_fail
+//! use robo_pope::database_manager::{Previous, RootVersion, SchemaVersion};
+//!
+//! #[derive(serde::Serialize, serde::Deserialize)]
+//! struct V1;
+//! impl SchemaVersion for V1 {
+//!     const VERSION: u32 = 1;
+//!     type Previous = RootVersion;
+//! }
+//!
+//! #[derive(serde::Serialize, serde::Deserialize)]
+//! struct V2;
+//! impl SchemaVersion for V2 {
+//!     const VERSION: u32 = 2;
+//!     type Previous = Previous<V1>;
+//! }
+//! ```
+//!
 
 use std::collections::HashMap;
 use std::fmt;
@@ -24,8 +67,17 @@ pub struct RootVersion;
 /// Type-level link to a concrete immediate predecessor schema.
 pub struct Previous<T>(PhantomData<fn() -> T>);
 
+mod sealed {
+    pub trait Sealed {}
+
+    impl Sealed for super::RootVersion {}
+    impl<T> Sealed for super::Previous<T> {}
+}
+
 /// A type-level predecessor capable of producing the current model.
-pub trait PreviousVersion<Current>: Send + Sync + 'static {
+#[doc(hidden)]
+#[allow(private_bounds)]
+pub trait PreviousVersion<Current>: sealed::Sealed + Send + Sync + 'static {
     /// Deserializes the stored version through the predecessor chain and
     /// exposes each migrated snapshot to persist.
     fn migrate_from_version(
@@ -636,17 +688,30 @@ fn append_snapshot(
         .context("Could not begin immediate revision transaction")?;
 
     let table = quoted_table(&inner.table_name);
-    let latest_revision: Option<i64> = transaction
+    let latest: Option<(i64, i64)> = transaction
         .query_row(
-            &format!("SELECT MAX(revision) FROM {table} WHERE identity = ?1"),
+            &format!(
+                "SELECT revision, version FROM {table} \
+                 WHERE identity = ?1 ORDER BY revision DESC LIMIT 1"
+            ),
             params![identity],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
-        .context("Could not allocate the next revision number")?;
-    let revision = latest_revision
-        .unwrap_or(0)
-        .checked_add(1)
-        .ok_or_else(|| anyhow::anyhow!("Revision number overflow for identity '{identity}'"))?;
+        .optional()
+        .context("Could not inspect the latest revision before append")?;
+    let revision = match latest {
+        Some((latest_revision, latest_version)) => {
+            anyhow::ensure!(
+                latest_version <= i64::from(version),
+                "Refusing to append schema version {version} for identity '{identity}': \
+                 latest revision {latest_revision} has a future schema version {latest_version}"
+            );
+            latest_revision
+                .checked_add(1)
+                .ok_or_else(|| anyhow::anyhow!("Revision number overflow for identity '{identity}'"))?
+        }
+        None => 1,
+    };
     let created_at = timestamp_now();
 
     transaction
