@@ -141,11 +141,9 @@ async fn public_api_reopens_persisted_snapshots_and_exposes_ordered_metadata() {
     assert_eq!(history.len(), 2);
     assert_eq!(history[0].revision, 1);
     assert_eq!(history[1].revision, 2);
-    assert!(
-        history
-            .iter()
-            .all(|revision| !revision.created_at.is_empty())
-    );
+    assert!(history.iter().all(|revision| {
+        revision.created_at.contains('T') && revision.created_at.ends_with('Z')
+    }));
 
     clean(&path);
 }
