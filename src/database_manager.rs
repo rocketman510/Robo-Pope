@@ -354,9 +354,10 @@ impl<T: SchemaVersion> DatabaseManager<T> {
     /// Configures recovery for malformed or otherwise unrecoverable snapshots.
     ///
     /// The factory receives the identity, failing revision, stored schema
-    /// version, and deserialization or migration error. SQLite failures and
-    /// unsupported future versions do not invoke it. A successful fallback is
-    /// committed as a new current-version revision before it is returned.
+    /// version, and stored-snapshot deserialization error. Migration function
+    /// failures, missing migration steps, SQLite failures, and unsupported
+    /// future versions do not invoke it. A successful fallback is committed
+    /// as a new current-version revision before it is returned.
     pub fn with_recovery<F>(mut self, factory: F) -> Self
     where
         F: Fn(&str, u64, i64, &anyhow::Error) -> Result<T> + Send + Sync + 'static,
@@ -404,13 +405,7 @@ impl<T: SchemaVersion> DatabaseManager<T> {
         tokio::task::spawn_blocking(move || -> Result<RevisionMetadata> {
             let snapshot =
                 serde_json::to_vec(&value).context("Could not serialize current database model")?;
-            append_snapshot(
-                &inner,
-                &identity,
-                T::VERSION,
-                &snapshot,
-                AppendMode::User,
-            )
+            append_snapshot(&inner, &identity, T::VERSION, &snapshot, AppendMode::User)
         })
         .await
         .context("Database save task failed")?
@@ -499,7 +494,11 @@ struct StoredDataDeserializationFailure(serde_json::Error);
 
 impl fmt::Display for StoredDataDeserializationFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(formatter, "Stored snapshot is not valid for its declared schema: {}", self.0)
+        write!(
+            formatter,
+            "Stored snapshot is not valid for its declared schema: {}",
+            self.0
+        )
     }
 }
 impl std::error::Error for StoredDataDeserializationFailure {
@@ -611,15 +610,9 @@ fn get_sync<T: SchemaVersion>(
             let source_version = u32::try_from(stored.version)
                 .context("Stored schema version is outside the supported integer range")?;
             let mut persist = |version: u32, snapshot: Vec<u8>| -> Result<()> {
-                append_snapshot(
-                    &inner,
-                    &identity,
-                    version,
-                    &snapshot,
-                    AppendMode::Migration,
-                )
-                .map(|_| ())
-                .map_err(|error| {
+                append_snapshot(&inner, &identity, version, &snapshot, AppendMode::Migration)
+                    .map(|_| ())
+                    .map_err(|error| {
                     if is_concurrent_revision(&error) {
                         error
                     } else {
@@ -757,16 +750,14 @@ fn timestamp_now() -> String {
     let shifted_days = days + 719_468;
     let era = shifted_days.div_euclid(146_097);
     let day_of_era = shifted_days - era * 146_097;
-    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524
-        - day_of_era / 146_096)
-        / 365;
+    let year_of_era =
+        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
     let mut year = year_of_era + era * 400;
-    let day_of_year = day_of_era
-        - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
     let month_prime = (5 * day_of_year + 2) / 153;
     let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
     let month = month_prime + if month_prime < 10 { 3 } else { -9 };
-    year += i64::from(month <= 2);
+    year += if month <= 2 { 1 } else { 0 };
 
     let hour = seconds_of_day / 3_600;
     let minute = (seconds_of_day % 3_600) / 60;
