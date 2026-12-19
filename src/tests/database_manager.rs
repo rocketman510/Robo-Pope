@@ -63,7 +63,6 @@ impl MigrateFrom<V2> for V3 {
     }
 }
 
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 struct LossyV2 {
     name: String,
@@ -394,7 +393,6 @@ async fn separate_manager_instances_do_not_duplicate_a_migration_sequence() {
 
     remove_database(&path);
 }
-
 
 #[tokio::test]
 async fn recovery_does_not_hide_a_failure_in_a_migration_of_valid_data() {
