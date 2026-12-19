@@ -613,12 +613,12 @@ fn get_sync<T: SchemaVersion>(
                 append_snapshot(&inner, &identity, version, &snapshot, AppendMode::Migration)
                     .map(|_| ())
                     .map_err(|error| {
-                    if is_concurrent_revision(&error) {
-                        error
-                    } else {
-                        anyhow::Error::new(PersistenceFailure(error))
-                    }
-                })
+                        if is_concurrent_revision(&error) {
+                            error
+                        } else {
+                            anyhow::Error::new(PersistenceFailure(error))
+                        }
+                    })
             };
             deserialize_version::<T>(source_version, &stored.data, &mut persist)
         };
