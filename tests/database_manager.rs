@@ -364,3 +364,105 @@ async fn failed_default_persistence_never_returns_an_unpersisted_value() {
 
     clean(&path);
 }
+
+
+#[tokio::test]
+async fn concurrent_saves_from_separate_manager_instances_allocate_unique_revisions() {
+    let path = path();
+    let first = DatabaseManager::<V3>::open(&path, "guild_settings")
+        .await
+        .unwrap();
+    let second = DatabaseManager::<V3>::open(&path, "guild_settings")
+        .await
+        .unwrap();
+
+    let mut tasks = Vec::new();
+    for index in 0..16_u64 {
+        let manager = if index % 2 == 0 {
+            first.clone()
+        } else {
+            second.clone()
+        };
+        tasks.push(tokio::spawn(async move {
+            manager
+                .save(
+                    "guild-1",
+                    V3 {
+                        label: format!("save-{index}"),
+                        enabled: index % 2 == 0,
+                        count: index,
+                    },
+                )
+                .await
+        }));
+    }
+
+    for task in tasks {
+        task.await.unwrap().unwrap();
+    }
+
+    let history = first.history("guild-1").await.unwrap();
+    assert_eq!(
+        history
+            .iter()
+            .map(|revision| revision.revision)
+            .collect::<Vec<_>>(),
+        (1..=16).collect::<Vec<_>>()
+    );
+    assert!(history.iter().all(|revision| revision.version == V3::VERSION));
+
+    clean(&path);
+}
+
+#[tokio::test]
+async fn migration_retries_from_a_newer_revision_written_after_its_initial_read() {
+    let path = path();
+    let manager = DatabaseManager::<V3>::open(&path, "guild_settings")
+        .await
+        .unwrap();
+    seed(
+        &path,
+        "guild-1",
+        V1::VERSION,
+        &serde_json::to_vec(&V1 {
+            label: "legacy".into(),
+        })
+        .unwrap(),
+    );
+
+    Connection::open(&path)
+        .unwrap()
+        .execute_batch(
+            r#"CREATE TRIGGER simulate_peer_migration
+               AFTER INSERT ON guild_settings
+               WHEN NEW.identity = 'guild-1' AND NEW.version = 2
+               BEGIN
+                   INSERT INTO guild_settings
+                       (identity, revision, version, data, created_at)
+                   VALUES (
+                       NEW.identity,
+                       NEW.revision + 1,
+                       3,
+                       '{"label":"peer-won","enabled":true,"count":99}',
+                       'peer'
+                   );
+               END;"#,
+        )
+        .unwrap();
+
+    let current = manager.get("guild-1").await.unwrap();
+    assert_eq!(current.label, "peer-won");
+    assert_eq!(current.count, 99);
+    assert_eq!(
+        manager
+            .history("guild-1")
+            .await
+            .unwrap()
+            .iter()
+            .map(|revision| revision.version)
+            .collect::<Vec<_>>(),
+        vec![1, 2, 3]
+    );
+
+    clean(&path);
+}
