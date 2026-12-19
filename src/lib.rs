@@ -112,6 +112,7 @@
 //!
 //! The two primary public modules are [`app`] and [`page`].
 pub mod app;
+pub mod database_manager;
 pub mod page;
 
 pub use app::command::{
@@ -122,6 +123,9 @@ pub use app::command::{
 };
 pub use app::command_audit::{
     AuditInvocation, AuditOutcome, CommandAuditStore, CommandExecutionStatus, SqliteAuditStore,
+};
+pub use database_manager::{
+    DatabaseManager, MigrateFrom, Previous, RevisionMetadata, RootVersion, SchemaVersion,
 };
 
 #[cfg(test)]

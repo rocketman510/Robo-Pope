@@ -1,4 +1,5 @@
 name: Rust tests
+# Includes the versioned Database Manager feature branch.
 
 on:
   push:
@@ -8,6 +9,7 @@ on:
       - refactor/application-structure
       - feature/message-indexer
       - feature/command-api
+      - feature/database-manager
   pull_request:
     branches:
       - rewrite/rust-red-tests
