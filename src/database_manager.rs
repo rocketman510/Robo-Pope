@@ -159,13 +159,19 @@ where
                 Current::VERSION
             )
         })?;
+        let persisted_value: Current = serde_json::from_slice(&snapshot).with_context(|| {
+            format!(
+                "Could not round-trip migrated schema version {}",
+                Current::VERSION
+            )
+        })?;
         persist(Current::VERSION, snapshot).with_context(|| {
             format!(
                 "Could not persist migrated schema version {}",
                 Current::VERSION
             )
         })?;
-        Ok(current)
+        Ok(persisted_value)
     }
 }
 
@@ -175,9 +181,11 @@ fn deserialize_version<T: SchemaVersion>(
     persist: &mut dyn FnMut(u32, Vec<u8>) -> Result<()>,
 ) -> Result<T> {
     if stored_version == T::VERSION {
-        return serde_json::from_slice(data).with_context(|| {
-            format!("Could not deserialize stored schema version {}", T::VERSION)
-        });
+        return serde_json::from_slice(data)
+            .map_err(|error| anyhow::Error::new(StoredDataDeserializationFailure(error)))
+            .with_context(|| {
+                format!("Could not deserialize stored schema version {}", T::VERSION)
+            });
     }
     anyhow::ensure!(
         stored_version < T::VERSION,
@@ -396,7 +404,13 @@ impl<T: SchemaVersion> DatabaseManager<T> {
         tokio::task::spawn_blocking(move || -> Result<RevisionMetadata> {
             let snapshot =
                 serde_json::to_vec(&value).context("Could not serialize current database model")?;
-            append_snapshot(&inner, &identity, T::VERSION, &snapshot)
+            append_snapshot(
+                &inner,
+                &identity,
+                T::VERSION,
+                &snapshot,
+                AppendMode::User,
+            )
         })
         .await
         .context("Database save task failed")?
@@ -480,6 +494,48 @@ struct StoredRevision {
 #[derive(Debug)]
 struct PersistenceFailure(anyhow::Error);
 
+#[derive(Debug)]
+struct StoredDataDeserializationFailure(serde_json::Error);
+
+impl fmt::Display for StoredDataDeserializationFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "Stored snapshot is not valid for its declared schema: {}", self.0)
+    }
+}
+impl std::error::Error for StoredDataDeserializationFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.0)
+    }
+}
+
+#[derive(Debug)]
+struct ConcurrentRevision;
+
+impl fmt::Display for ConcurrentRevision {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("A newer revision was committed concurrently")
+    }
+}
+impl std::error::Error for ConcurrentRevision {}
+
+#[derive(Debug, Clone, Copy)]
+enum AppendMode {
+    User,
+    Initial,
+    Migration,
+    Recovery { expected_revision: u64 },
+}
+
+fn is_concurrent_revision(error: &anyhow::Error) -> bool {
+    error.downcast_ref::<ConcurrentRevision>().is_some()
+}
+
+fn is_stored_data_deserialization_failure(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<StoredDataDeserializationFailure>()
+        .is_some()
+}
+
 impl fmt::Display for PersistenceFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
@@ -501,56 +557,83 @@ fn get_sync<T: SchemaVersion>(
     default_factory: Option<DefaultFactory<T>>,
     recovery_factory: Option<RecoveryFactory<T>>,
 ) -> Result<T> {
-    let Some(stored) = latest_revision(&inner, &identity)? else {
-        let Some(default_factory) = default_factory else {
+    loop {
+        let Some(stored) = latest_revision(&inner, &identity)? else {
+            let Some(default_factory) = default_factory.as_ref() else {
+                anyhow::bail!(
+                    "Identity '{identity}' does not exist in table '{}' and no default-value policy is configured",
+                    inner.table_name
+                );
+            };
+            let value = default_factory(&identity);
+            let snapshot = serde_json::to_vec(&value).with_context(|| {
+                format!("Could not serialize default value for identity '{identity}'")
+            })?;
+            let persisted_value: T = serde_json::from_slice(&snapshot).with_context(|| {
+                format!("Could not round-trip default value for identity '{identity}'")
+            })?;
+            match append_snapshot(
+                &inner,
+                &identity,
+                T::VERSION,
+                &snapshot,
+                AppendMode::Initial,
+            ) {
+                Ok(_) => return Ok(persisted_value),
+                Err(error) if is_concurrent_revision(&error) => continue,
+                Err(error) => {
+                    return Err(error).with_context(|| {
+                        format!("Could not persist default value for identity '{identity}'")
+                    });
+                }
+            }
+        };
+
+        if stored.version > i64::from(T::VERSION) {
             anyhow::bail!(
-                "Identity '{identity}' does not exist in table '{}' and no default-value policy is configured",
-                inner.table_name
+                "Unsupported future schema version {} for identity '{}' at revision {}; \
+                 this application supports version {}",
+                stored.version,
+                identity,
+                stored.revision,
+                T::VERSION
             );
-        };
-        let value = default_factory(&identity);
-        let snapshot = serde_json::to_vec(&value).with_context(|| {
-            format!("Could not serialize default value for identity '{identity}'")
-        })?;
-        append_snapshot(&inner, &identity, T::VERSION, &snapshot).with_context(|| {
-            format!("Could not persist default value for identity '{identity}'")
-        })?;
-        return Ok(value);
-    };
+        }
 
-    if stored.version > i64::from(T::VERSION) {
-        anyhow::bail!(
-            "Unsupported future schema version {} for identity '{}' at revision {}; \
-             this application supports version {}",
-            stored.version,
-            identity,
-            stored.revision,
-            T::VERSION
-        );
-    }
-
-    let decoded = if stored.version < 0 {
-        Err(anyhow::anyhow!(
-            "Invalid negative schema version {} in identity '{}' revision {}",
-            stored.version,
-            identity,
-            stored.revision
-        ))
-    } else {
-        let source_version = u32::try_from(stored.version)
-            .context("Stored schema version is outside the supported integer range")?;
-        let mut persist = |version: u32, snapshot: Vec<u8>| -> Result<()> {
-            append_snapshot(&inner, &identity, version, &snapshot)
+        let decoded = if stored.version < 0 {
+            Err(anyhow::anyhow!(
+                "Invalid negative schema version {} in identity '{}' revision {}",
+                stored.version,
+                identity,
+                stored.revision
+            ))
+        } else {
+            let source_version = u32::try_from(stored.version)
+                .context("Stored schema version is outside the supported integer range")?;
+            let mut persist = |version: u32, snapshot: Vec<u8>| -> Result<()> {
+                append_snapshot(
+                    &inner,
+                    &identity,
+                    version,
+                    &snapshot,
+                    AppendMode::Migration,
+                )
                 .map(|_| ())
-                .map_err(|error| anyhow::Error::new(PersistenceFailure(error)))
+                .map_err(|error| {
+                    if is_concurrent_revision(&error) {
+                        error
+                    } else {
+                        anyhow::Error::new(PersistenceFailure(error))
+                    }
+                })
+            };
+            deserialize_version::<T>(source_version, &stored.data, &mut persist)
         };
-        deserialize_version::<T>(source_version, &stored.data, &mut persist)
-    };
 
-    match decoded {
-        Ok(value) => Ok(value),
-        Err(error) => {
-            if error.downcast_ref::<PersistenceFailure>().is_some() {
+        match decoded {
+            Ok(value) => return Ok(value),
+            Err(error) if is_concurrent_revision(&error) => continue,
+            Err(error) if error.downcast_ref::<PersistenceFailure>().is_some() => {
                 return Err(error).with_context(|| {
                     format!(
                         "Migration persistence failed for identity '{}' after revision {}",
@@ -558,34 +641,64 @@ fn get_sync<T: SchemaVersion>(
                     )
                 });
             }
-            let Some(recovery_factory) = recovery_factory else {
+            Err(error) if is_stored_data_deserialization_failure(&error) => {
+                let Some(recovery_factory) = recovery_factory.as_ref() else {
+                    return Err(error).with_context(|| {
+                        format!(
+                            "Could not deserialize identity '{}' from revision {} (schema version {})",
+                            identity, stored.revision, stored.version
+                        )
+                    });
+                };
+
+                let fallback = recovery_factory(
+                    &identity,
+                    stored.revision,
+                    stored.version,
+                    &error,
+                )
+                .with_context(|| {
+                    format!(
+                        "Recovery policy could not produce a value for identity '{}' from revision {}",
+                        identity, stored.revision
+                    )
+                })?;
+                let snapshot = serde_json::to_vec(&fallback).with_context(|| {
+                    format!("Could not serialize recovery value for identity '{identity}'")
+                })?;
+                let persisted_value: T = serde_json::from_slice(&snapshot).with_context(|| {
+                    format!("Could not round-trip recovery value for identity '{identity}'")
+                })?;
+
+                match append_snapshot(
+                    &inner,
+                    &identity,
+                    T::VERSION,
+                    &snapshot,
+                    AppendMode::Recovery {
+                        expected_revision: stored.revision,
+                    },
+                ) {
+                    Ok(_) => return Ok(persisted_value),
+                    Err(error) if is_concurrent_revision(&error) => continue,
+                    Err(error) => {
+                        return Err(error).with_context(|| {
+                            format!(
+                                "Could not persist recovery value for identity '{}' after revision {}",
+                                identity, stored.revision
+                            )
+                        });
+                    }
+                }
+            }
+            Err(error) => {
                 return Err(error).with_context(|| {
                     format!(
                         "Could not retrieve identity '{}' from revision {} (schema version {})",
                         identity, stored.revision, stored.version
                     )
                 });
-            };
-
-            let fallback =
-                recovery_factory(&identity, stored.revision, stored.version, &error).with_context(
-                    || {
-                        format!(
-                            "Recovery policy could not produce a value for identity '{}' from revision {}",
-                            identity, stored.revision
-                        )
-                    },
-                )?;
-            let snapshot = serde_json::to_vec(&fallback).with_context(|| {
-                format!("Could not serialize recovery value for identity '{identity}'")
-            })?;
-            append_snapshot(&inner, &identity, T::VERSION, &snapshot).with_context(|| {
-                format!(
-                    "Could not persist recovery value for identity '{}' after revision {}",
-                    identity, stored.revision
-                )
-            })?;
-            Ok(fallback)
+            }
         }
     }
 }
@@ -636,7 +749,32 @@ fn timestamp_now() -> String {
     let elapsed = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
-    format!("{}.{:09}", elapsed.as_secs(), elapsed.subsec_nanos())
+    let seconds = elapsed.as_secs() as i64;
+    let days = seconds.div_euclid(86_400);
+    let seconds_of_day = seconds.rem_euclid(86_400);
+
+    // Convert days since the Unix epoch to a Gregorian calendar date.
+    let shifted_days = days + 719_468;
+    let era = shifted_days.div_euclid(146_097);
+    let day_of_era = shifted_days - era * 146_097;
+    let year_of_era = (day_of_era - day_of_era / 1_460 + day_of_era / 36_524
+        - day_of_era / 146_096)
+        / 365;
+    let mut year = year_of_era + era * 400;
+    let day_of_year = day_of_era
+        - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_prime = (5 * day_of_year + 2) / 153;
+    let day = day_of_year - (153 * month_prime + 2) / 5 + 1;
+    let month = month_prime + if month_prime < 10 { 3 } else { -9 };
+    year += i64::from(month <= 2);
+
+    let hour = seconds_of_day / 3_600;
+    let minute = (seconds_of_day % 3_600) / 60;
+    let second = seconds_of_day % 60;
+    format!(
+        "{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{:09}Z",
+        elapsed.subsec_nanos()
+    )
 }
 
 fn latest_revision(inner: &DatabaseManagerInner, identity: &str) -> Result<Option<StoredRevision>> {
@@ -678,6 +816,7 @@ fn append_snapshot(
     identity: &str,
     version: u32,
     data: &[u8],
+    mode: AppendMode,
 ) -> Result<RevisionMetadata> {
     let mut connection = inner
         .connection
@@ -699,21 +838,62 @@ fn append_snapshot(
         )
         .optional()
         .context("Could not inspect the latest revision before append")?;
-    let revision = match latest {
-        Some((latest_revision, latest_version)) => {
-            anyhow::ensure!(
-                latest_version <= i64::from(version),
-                "Refusing to append schema version {version} for identity '{identity}': \
-                 latest revision {latest_revision} has a future schema version {latest_version}"
-            );
-            latest_revision.checked_add(1).ok_or_else(|| {
-                anyhow::anyhow!("Revision number overflow for identity '{identity}'")
-            })?
-        }
-        None => 1,
-    };
-    let created_at = timestamp_now();
 
+    let revision = match mode {
+        AppendMode::User => match latest {
+            Some((latest_revision, latest_version)) => {
+                anyhow::ensure!(
+                    latest_version <= i64::from(version),
+                    "Refusing to append schema version {version} for identity '{identity}': \
+                     latest revision {latest_revision} has a future schema version {latest_version}"
+                );
+                latest_revision.checked_add(1).ok_or_else(|| {
+                    anyhow::anyhow!("Revision number overflow for identity '{identity}'")
+                })?
+            }
+            None => 1,
+        },
+        AppendMode::Initial => match latest {
+            Some(_) => return Err(anyhow::Error::new(ConcurrentRevision)),
+            None => 1,
+        },
+        AppendMode::Migration => match latest {
+            Some((latest_revision, latest_version)) => {
+                if latest_version >= i64::from(version) {
+                    return Err(anyhow::Error::new(ConcurrentRevision));
+                }
+                anyhow::ensure!(
+                    latest_version.checked_add(1) == Some(i64::from(version)),
+                    "Cannot append migration schema version {version} for identity '{identity}' \
+                     after schema version {latest_version}"
+                );
+                latest_revision.checked_add(1).ok_or_else(|| {
+                    anyhow::anyhow!("Revision number overflow for identity '{identity}'")
+                })?
+            }
+            None => anyhow::bail!(
+                "Cannot append migration schema version {version} for missing identity '{identity}'"
+            ),
+        },
+        AppendMode::Recovery { expected_revision } => match latest {
+            Some((latest_revision, latest_version)) => {
+                if u64::try_from(latest_revision).ok() != Some(expected_revision) {
+                    return Err(anyhow::Error::new(ConcurrentRevision));
+                }
+                anyhow::ensure!(
+                    latest_version <= i64::from(version),
+                    "Refusing recovery for identity '{identity}': latest revision {latest_revision} \
+                     has a future schema version {latest_version}"
+                );
+                latest_revision.checked_add(1).ok_or_else(|| {
+                    anyhow::anyhow!("Revision number overflow for identity '{identity}'")
+                })?
+            }
+            None => return Err(anyhow::Error::new(ConcurrentRevision)),
+        },
+    };
+
+    let created_at = timestamp_now();
     transaction
         .execute(
             &format!(
