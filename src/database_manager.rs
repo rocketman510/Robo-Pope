@@ -706,9 +706,9 @@ fn append_snapshot(
                 "Refusing to append schema version {version} for identity '{identity}': \
                  latest revision {latest_revision} has a future schema version {latest_version}"
             );
-            latest_revision
-                .checked_add(1)
-                .ok_or_else(|| anyhow::anyhow!("Revision number overflow for identity '{identity}'"))?
+            latest_revision.checked_add(1).ok_or_else(|| {
+                anyhow::anyhow!("Revision number overflow for identity '{identity}'")
+            })?
         }
         None => 1,
     };
