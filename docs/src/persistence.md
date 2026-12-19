@@ -138,7 +138,7 @@ Opening a manager does not scan or rewrite existing records. The first `get` of 
 
 If a later migration step fails, earlier committed revisions remain in history. Without a recovery policy, `get` returns the error; a later call starts from the latest successfully persisted schema version rather than repeating completed steps. A stored schema version newer than the running model is rejected. `save` also refuses to append an older schema over a newer stored version.
 
-For malformed or otherwise unrecoverable stored data, an optional recovery factory can provide a full current-model value:
+When a stored snapshot cannot be deserialized into the concrete schema type declared by its revision, an optional recovery factory can provide a full current-model value. Migration-function failures and missing migration steps are not treated as corrupt data and are returned as errors:
 
 ~~~rust
 let settings = DatabaseManager::<GuildSettings>::open(
